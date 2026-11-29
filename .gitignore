@@ -4,12 +4,12 @@ node_modules/
 /lib/
 /client/
 *.tsbuildinfo
-# 本地维护笔记，不对外发布/追踪
+# Local maintainer notes, not published or tracked
 DEVELOPMENT.md
-# 本机工具产物（codegraph 索引、meow-memory 记忆库），不入库
+# Local tooling artifacts (codegraph index, meow-memory store), not committed
 .codegraph/
 .dsh-meow/
-# macOS 目录元数据
+# macOS directory metadata
 .DS_Store
-# npm pack 产物（装机验收用的本地 tarball）
+# npm pack output (local tarball for install acceptance testing)
 /*.tgz

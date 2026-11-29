@@ -1,6 +1,6 @@
 # dsh-comfyui
 
-**English** | [中文](README.md)
+**English**
 
 <p align="center">
   <img src="logo.png" width="480" alt="dsh-comfyui logo" />
@@ -29,7 +29,7 @@
 > **This fork: English by default.** Based on upstream 0.5.5. Differences from upstream:
 > 1. The panel UI defaults to **English** when no language has been chosen (localStorage `dsh-comfyui.lang` unset); an explicit Chinese choice still wins. The settings page keeps both options.
 > 2. The companion skill `dsh-comfyui-workflows` ships in **English** (`COMFYUI_SKILL_EN` in `src/skill.ts`; the upstream Chinese text stays in the file).
-> 3. Agent-facing tool descriptions, list/run output, and error messages are translated to English. CJK remains only where it is functional (the negative-prompt label heuristic, the CJK file/directory-name grammar, the `中文` option in the language dropdown, and preset workflow tags for newly created entries).
+> 3. Agent-facing tool descriptions, list/run output, and error messages are translated to English, and the docs (`README.md`, `CLAUDE.md`, `AWESOME.md`, `docs/`) are English too. CJK remains only where it is functional or intentional: the negative-prompt label heuristic, the CJK file/directory-name grammar, the zh panel dictionary, the upstream Chinese `COMFYUI_SKILL` text, and the `中文` option in the language dropdown.
 
 ## Features
 
@@ -71,7 +71,7 @@ A parameter list tells the agent which knobs exist, not what the workflow is *fo
 ```
 
 - **Progressive disclosure, no resident context cost**: `comfyui_workflow list` shows one summary line → `action: skill` fetches the SKILL.md body once the workflow is chosen → a referenced document is read only when the body points at it. Dozens of workflows can carry full packs, and the daily context cost stays one line each.
-- **Edited in the panel**: file list + editor, import (auto-bucketed by extension), custom subdirectories, image preview, and the whole pack root can be moved to another drive / a synced folder (the `技能包目录` setting).
+- **Edited in the panel**: file list + editor, import (auto-bucketed by extension), custom subdirectories, image preview, and the whole pack root can be moved to another drive / a synced folder (the `Skill pack directory` setting).
 - **The agent can write it too**: the `comfyui_skill` tool lets the agent read and author a pack — `append` a pitfall to SKILL.md and the next session (even another one) reuses that experience.
 - **Read-before-run**: a "required" flag makes `run` refuse until the skill pack has been read in this session, with an error pointing to `action: skill`.
 

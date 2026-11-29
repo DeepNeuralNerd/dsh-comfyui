@@ -1,46 +1,46 @@
-# 事故记录：会话日志注入消息缺 id 导致历史加载失败
+# Incident log: injected session message missing id broke history loading
 
-日期：2026-08-20
+Date: 2026-08-20
 
-## 现象
+## Symptom
 
-重启 web server 后，某个历史会话**无法加载**（整个会话报废）。检修发现两类问题，根因都在本插件：
+After restarting the web server, one historical session **failed to load** (the entire session was unusable). The inspection found two classes of problems, both rooted in this plugin:
 
-### 问题一（启动失败，本仓库已排除）
+### Problem 1 (startup failure, ruled out in this repository)
 
-检修报告：插件读 `ctx.tools` 却未声明 `export const inject = ['tools']`，cordis 拒绝 → profile 起不来。
+Inspection report: the plugin read `ctx.tools` without declaring `export const inject = ['tools']`, cordis refused → the profile could not boot.
 
-**核查结论：本仓库（src 与 lib 构建产物）均已有 `export const inject = ['tools']`（src/index.ts:37），不存在该问题**——检修侧可能基于旧版本判断。规则本身成立并需遵守：**任何通过 `ctx.<服务名>` 访问的 cordis 服务必须出现在 `inject` 声明里**，否则 cordis 抛 `cannot get property "<name>" without inject` 且报错点在 boot 期、远离肇事代码。
+**Verification result: this repository (both src and the lib build output) already has `export const inject = ['tools']` (src/index.ts:37); the problem does not exist here** — the inspection side may have judged against an older version. The rule itself stands and must be followed: **any cordis service accessed via `ctx.<serviceName>` must appear in the `inject` declaration**, or cordis throws `cannot get property "<name>" without inject` at a point during boot, far from the offending code.
 
-### 问题二（真实事故：会话日志损坏）
+### Problem 2 (the real incident: corrupted session log)
 
-`echoCompletion()`（src/tools.ts）在后台生成完成时通过 `agent.inject()` 向会话注入一条通知消息，早期实现传的是**裸对象字面量**：
+`echoCompletion()` (src/tools.ts) injected a notice message into the session via `agent.inject()` when a background generation finished; the early implementation passed a **bare object literal**:
 
 ```ts
-owner.inject({ role: 'user', content: [...], source: {...} })   // 缺 id
+owner.inject({ role: 'user', content: [...], source: {...} })   // missing id
 ```
 
-而 host 的 `agent.inject()` 契约要求**已具名消息**（`Message` 形状）：host 内部一律走 `createUserMessage()`（`@deepseek-ai/dsh-llm`），该 helper 补 `id: crypto.randomUUID()` 和 `role: 'user'`。插件绕过 helper 后，一条**没有 id 的 message 事件被写入会话日志**；加载时 `assertMessageEventShape`（packages/core/session/src/index.ts:301）全量校验撞上它，**整个会话拒绝加载**。
+But the host's `agent.inject()` contract requires a **well-formed message** (the `Message` shape): the host itself always goes through `createUserMessage()` (`@deepseek-ai/dsh-llm`), which fills in `id: crypto.randomUUID()` and `role: 'user'`. By bypassing the helper, the plugin **wrote a message event without an id into the session log**; on load, `assertMessageEventShape` (packages/core/session/src/index.ts:301) validates everything and **refuses to load the whole session**. 
 
-证据：坏事件自带署名 `"source":{"kind":"plugin","plugin":"comfyui","form":"notice",...}`，正文就是 `echoCompletion` 里硬编码的中文通知文本；全日志 2238 条 message 事件仅此 1 条缺 id。
+Evidence: the bad event carried the signature `"source":{"kind":"plugin","plugin":"comfyui","form":"notice",...}`, and its body was exactly the hard-coded Chinese notice text in `echoCompletion`; of 2,238 message events in the full log, exactly this 1 was missing its id.
 
-## 修复
+## Fix
 
-1. **代码**（已修，src/tools.ts echoCompletion）：注入消息补全 `id: crypto.randomUUID()`（与 host helper 格式一致）+ `role: 'user'` + `content` + `source` 完整形状。修复处带 CONTRACT 注释。
-2. **数据**（检修侧重写）：损坏的会话日志已重写修复。
+1. **Code** (fixed, src/tools.ts echoCompletion): the injected message now carries the complete shape — `id: crypto.randomUUID()` (same format as the host helper) + `role: 'user'` + `content` + `source`. The fix site carries a CONTRACT comment.
+2. **Data** (repaired by the inspection side): the corrupted session log was rewritten and repaired.
 
-## 检测结果（2026-08-20，本插件全量复检）
+## Detection results (2026-08-20, full recheck of this plugin)
 
-- **代码层**：全仓 grep 确认唯一的消息注入点是 `echoCompletion`，已带 `id`；`inject = ['tools']` 在 src 与 lib 均存在。
-- **数据层**：按帧解压（`node:zlib` zstdDecompressSync，逐帧扫描 `scanZstdFrames` 逻辑）全部 3 个会话日志：
-  - session-208c847a…：575 帧 / 860 行 / missingId=0
-  - session-4f7331fb…：30998 帧 / 42584 行 / missingId=0
-  - session-c10ba985…：9431 帧 / 12754 行 / missingId=0
-- **构建**：typecheck + build 全绿。
+- **Code layer**: a repository-wide grep confirmed the only message-injection point is `echoCompletion`, which now includes `id`; `inject = ['tools']` exists in both src and lib.
+- **Data layer**: frame-by-frame decompression (`node:zlib` zstdDecompressSync, per-frame scan via the `scanZstdFrames` logic) over all 3 session logs:
+  - session-208c847a…: 575 frames / 860 lines / missingId=0
+  - session-4f7331fb…: 30998 frames / 42584 lines / missingId=0
+  - session-c10ba985…: 9431 frames / 12754 lines / missingId=0
+- **Build**: typecheck + build fully green.
 
-## 教训（必须遵守）
+## Lessons (must follow)
 
-- **任何写入会话日志 / 模型上下文的消息都必须符合 host 的 `Message` 契约**：`id`（非空字符串，UUID）+ `role` + `content` + `source` 四者齐全。能用 host 的 `createUserMessage()` 就用，不能就按同形状手工构造（含 `id`）。
-- 这类错误**编译期零提示**、运行期才暴露，且报错点离肇事点很远（一个炸在 boot，一个炸在几天后的历史加载）——看起来都像 harness 本身坏了。插件侧必须主动守契约。
-- 会话日志是 append-only 的持久化数据：**一条坏事件 = 整个会话报废**（校验失败拒绝加载），且修复要动已持久化文件（需停进程、备份、重压），代价极高。宁可注入失败也不写坏数据（`echoCompletion` 已用 try/catch 包裹，best-effort）。
-- 新增任何"向会话/模型注入内容"的代码路径后，必须用本检测脚本（`scripts/analyze-sessions.mjs`）复检会话日志。
+- **Any message written into the session log / model context must satisfy the host's `Message` contract**: `id` (non-empty string, UUID) + `role` + `content` + `source`, all four present. Use the host's `createUserMessage()` when possible; otherwise hand-construct the same shape (including `id`).
+- This class of error gets **zero compile-time hints**, surfaces only at runtime, and reports far from the cause (one exploded at boot, the other at history load days later) — both look like the harness itself is broken. Plugins must actively honor the contract.
+- Session logs are append-only persistent data: **one bad event = the whole session is bricked** (validation failure refuses the load), and the repair must rewrite already-persisted files (stop the process, back up, re-compress) — extremely costly. Better to fail the injection than to write bad data (`echoCompletion` is already wrapped in try/catch, best-effort).
+- After adding any code path that "injects content into the session/model", re-check the session logs with the detection script (`scripts/analyze-sessions.mjs`).

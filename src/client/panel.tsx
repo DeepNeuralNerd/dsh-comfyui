@@ -1286,7 +1286,7 @@ interface LoadAreaFile {
  *
  * A lone slot stretches across the panel; from two slots on they share a
  * fixed width and wrap into rows. A slot is either filled with a file or
- * empty (added but not yet picked, or emptied through the picker's "空"
+ * empty (added but not yet picked, or emptied through the picker's "Clear"
  * tile); the whole card is the pick button, and hovering reveals an × in the
  * corner that removes the slot. Filled slots feed the workflow's loader
  * parameters in order, so a run that takes two reference images picks up
@@ -1357,7 +1357,7 @@ function LoadArea(props: { t: ComfyUIPanelProps['t']; onNotice: (message: string
     if (ok) props.onNotice(`${props.t('wfLoadPicked')}：${file.name}`)
   }
 
-  /** "＋ 添加加载区": opens a slot and goes straight to the picker for it, so
+  /** The "＋ Add load area" button: opens a slot and goes straight to the picker for it, so
    * adding material is one gesture; closing the picker leaves the empty slot. */
   const addSlot = async (): Promise<void> => {
     const index = slots.length
@@ -1406,8 +1406,8 @@ function LoadArea(props: { t: ComfyUIPanelProps['t']; onNotice: (message: string
 }
 
 /** One load-area slot card. The card is the pick button (empty slots show
- * "加载位 N / 添加素材"); the × in the corner, revealed on hover, removes the
- * slot. Emptying a slot without removing it is done from the picker's "空"
+ * "Slot N / Add media"); the × in the corner, revealed on hover, removes the
+ * slot. Emptying a slot without removing it is done from the picker's "Clear"
  * tile, so the card carries no button row of its own. */
 function LoadSlot(props: {
   t: ComfyUIPanelProps['t']
@@ -1449,7 +1449,7 @@ function LoadSlot(props: {
   )
 }
 
-/** The load-area picker dialog: tab bar (全部/已导入/已生成) with a
+/** The load-area picker dialog: tab bar (All / Imported / Generated) with a
  * paste/click upload zone on the right, and a masonry image grid below. */
 function LoadPicker(props: {
   t: ComfyUIPanelProps['t']
@@ -1573,7 +1573,7 @@ function LoadPicker(props: {
         ? h('div', { className: 'dsc-picker-empty' }, props.t('wfLoadNoFiles'))
         : h('div', { className: 'dsc-picker-grid' },
           columns.map((column, columnIndex) => h('div', { key: columnIndex, className: 'dsc-picker-col' },
-            // "空": clears the slot the picker was opened for, so a slot can be
+            // The "Clear" tile: clears the slot the picker was opened for, so a slot can be
             // emptied without deleting it.
             columnIndex === 0 && props.onClear !== undefined
               ? h('div', {
@@ -1646,7 +1646,7 @@ function LoadPicker(props: {
   )
 }
 
-/** Tag editor: preset classification chips (图生图 etc.) toggle on/off, plus
+/** Tag editor: preset classification chips (image-to-image etc.) toggle on/off, plus
  * free-form custom tags added with Enter and removed by clicking. */
 function TagEditor(props: {
   t: ComfyUIPanelProps['t']

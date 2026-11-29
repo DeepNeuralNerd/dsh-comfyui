@@ -1,6 +1,6 @@
 # dsh-comfyui
 
-[English](README.en.md) | **中文**
+**English**
 
 <p align="center">
   <img src="logo.png" width="480" alt="dsh-comfyui logo" />
@@ -8,7 +8,7 @@
 
 <h1 align="center">dsh-comfyui</h1>
 
-<p align="center">让 DeepSeek Harness 的 Agent 智能驱动本地或远程 ComfyUI 生成任何内容。附带工作流、资产管理面板与技能包管理挂载。配套 skill 与同源媒体代理。</p>
+<p align="center">Let the DeepSeek Harness agent smartly drive a local or remote ComfyUI to generate anything. Comes with workflow and asset management panels and skill-pack management. Companion skill and same-origin media proxy included.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-comfyui"><img src="https://img.shields.io/npm/v/dsh-comfyui" alt="npm version" /></a>
@@ -16,67 +16,67 @@
   <img src="https://img.shields.io/npm/l/dsh-comfyui" alt="license" />
 </p>
 
-> **版本配对（选对 dsh 版本再装，否则 dshmarket 会报风险提示）**：
+> **Version pairing (pick the right dsh before installing, otherwise dshmarket shows a risk banner)**:
 >
-> | dsh-comfyui | 配对的 DeepSeek Harness | 说明 |
+> | dsh-comfyui | Paired DeepSeek Harness | Notes |
 > | --- | --- | --- |
-> | **0.5.x（最新，`latest` tag）** | **≥ 0.1.2，< 0.3**（含 0.1.5 / 0.1.6 / 0.1.7 / 0.2.x 预发布版） | 0.5.3 起兼容 dsh 0.1.7 的设置机制（设置页保存直接生效，无需重启）；0.5.5 起兼容 dsh 0.2.x |
-> | **0.3.x（beta 线，`beta` tag）** | **0.1.1** | 老版本 dsh 请留在 0.3.x 线 |
-> | **0.5.x-en（本 fork）** | 与 0.5.x 相同 | 英文默认版（基于 0.5.5）——从本仓库安装，不走 npm：`dsh plugin --profile web add github:DeepNeuralNerd/dsh-comfyui`（插件管理器询问时允许 git 构建脚本） |
+> | **0.5.x-en (this fork)** | same range as 0.5.x | English-default fork of 0.5.5 - install from this repo, not npm: `dsh plugin --profile web add github:DeepNeuralNerd/dsh-comfyui` (approve the git build script when the plugin manager asks) |
+> | **0.5.x (latest, `latest` tag)** | **>= 0.1.2, < 0.3** (incl. 0.1.5 / 0.1.6 / 0.1.7 / 0.2.x prereleases) | From 0.5.3 the settings page works with dsh 0.1.7's settings model (saves apply live, no restart); from 0.5.5 it supports dsh 0.2.x |
+> | **0.3.x (beta line, `beta` tag)** | **0.1.1** | On older dsh versions stay on the 0.3.x line |
 >
-> 安装：`dsh plugin --profile web add dsh-comfyui`（装最新 0.5.x）/ `dsh plugin --profile web add dsh-comfyui@beta`（老宿主装 0.3.x）。
+> Install: `dsh plugin --profile web add dsh-comfyui` (latest 0.5.x) / `dsh plugin --profile web add dsh-comfyui@beta` (0.3.x for older hosts).
 
-## 功能
+## Features
 
-### Agent 工具
+### Agent tools
 
-Agent 直接驱动 ComfyUI，无需手动操作画布：
+The agent drives ComfyUI directly - no manual canvas work:
 
-- `comfyui_workflow` —— **主入口**：生成内容就先 `list` 挑库里的工作流，再 `run`（按 id 运行 + 参数覆盖，键名写错会被拒绝，未传的参数使用默认值）。`list` 还带服务器地址、本机 ComfyUI 目录、加载区素材和每个工作流的参数清单；`skill` 按需读取某工作流的技能包，`refresh` 重算参数快照。`mode: "sync"` 等待结果，`mode: "async"` 后台任务（视频/音频强烈建议）——提交后 Agent 直接结束本轮，完成时由宿主通知唤醒；生成完毕后统一由 Agent 把结果里的 Markdown 媒体引用贴进回复（同步、异步、PTC 模式一致），并用一句话说明生成了什么；视频/音频链接下方会自动出现内嵌播放器。
-- `comfyui_skill` —— 读写工作流技能包（`list` / `read` / `write` / `append` / `mkdir` / `rename` / `delete` / `enable` / `require`），Agent 可把踩坑经验写回技能包，跨会话复用。
-- `comfyui_object_info` + `comfyui_run` —— **次要**，只用于手写工作流（临时测试，或按本机环境新建工作流）：先用 `comfyui_object_info` 查节点与可用模型，再手写 API JSON，用 `comfyui_run` 运行测试。测通后可在面板「新建工作流」存进库。
+- `comfyui_workflow` - **the main entry**: to generate content, `list` first and pick a workflow from the library, then `run` (run by id + parameter overrides; misspelled keys are rejected, unpassed parameters use their defaults). `list` also carries the server address, local ComfyUI directories, load-area media and each workflow's parameter inventory; `skill` reads one workflow's skill pack on demand; `refresh` recomputes the parameter snapshot. `mode: "sync"` waits for the result; `mode: "async"` runs a background job (strongly recommended for video/audio) - after submitting, the agent ends its turn and the host wakes it when the job completes. When generation finishes, the agent pastes the Markdown media references from the result into its reply (identical for sync, async and PTC mode) with one sentence on what was generated; inline players appear automatically below video/audio links.
+- `comfyui_skill` - read/write a workflow's skill pack (`list` / `read` / `write` / `append` / `mkdir` / `rename` / `delete` / `enable` / `require`); the agent can write hard-won lessons back into the pack and reuse them across sessions.
+- `comfyui_object_info` + `comfyui_run` - **secondary**, for hand-written workflows only (a temporary test, or creating a workflow for this machine): check nodes and available models with `comfyui_object_info` first, write the API JSON by hand, test it with `comfyui_run`. Once it works, save it into the library via "New workflow" in the panel.
 
-### UI 面板
+### UI panel
 
-右侧停靠面板，三个页签：
+A right-docked panel with three tabs:
 
-- **工作流** —— 可运行工作流库（新建 / 编辑 / 运行 / 删除 / 导入 `.json`，标签分类 + 下拉筛选）；支持**预设导出 / 导入**：把选中的工作流（默认全选，带技能包的行有标注）连同参数与技能包打包成 `.zip` 预设包带走，导出完成后的回执显示实际打包的工作流名单、文件名、体积与警告；把预设包**拖进对话框**（或点选文件）即可整包分析、按需导入，技能包原样完整还原（上千文件的模板大包也没问题），始终创建为新工作流、不覆盖现有库；自动检测 ComfyUI 端保存的图工作流，支持**提取**为可运行工作流（画布含多个独立流程时可选整体 / 按分量 / 主流程）。
-- **资产** —— 所有生成结果（卡片显示工作流名与文件名），预览、下载、悬停可删除（同步清理 ComfyUI 输出目录里的文件）。
-- **队列** —— 实时队列 + 历史任务五态展示，支持删除 / 中断 / 重跑 / 清空 / 释放内存，插件提交的任务带进度条与预览。
+- **Workflows** - the runnable workflow library (create / edit / run / delete / import `.json`, tag classification + dropdown filter); supports **preset export / import**: pack the selected workflows (all selected by default; rows with a skill pack are flagged) together with parameters and skill packs into a `.zip` preset package; the post-export receipt shows the actual list of packed workflows, file name, size and warnings; **drag a preset package into the dialog** (or pick the file) to analyze the whole package and import selectively - skill packs are restored intact and completely (packages with thousands of files are fine), always created as new workflows without overwriting the existing library; automatically detects graph workflows saved on the ComfyUI side and supports **extracting** them into runnable workflows (when a canvas holds several independent flows, choose whole / per-component / main flow).
+- **Assets** - every generated result (cards show workflow name and file name), preview, download, delete on hover (also removes the file from the ComfyUI output directory).
+- **Queue** - live queue + history shown in five states, with delete / interrupt / re-run / clear / free-memory actions; jobs submitted by the plugin show a progress bar and preview.
 
-点击会话头部的「ComfyUI 面板」按钮时会自动探测后端与 ComfyUI 的连接：连不上时面板自动收起（按钮不高亮），页面顶部弹出提醒（含具体原因），提示启动本机 ComfyUI（确保后端能检测到端口）或到设置页检查远程服务器地址；连接正常时静默，仅在不通→恢复时短暂显示「连接正常」。
+Clicking the "ComfyUI Panel" button in the session header probes the backend-to-ComfyUI connection automatically: when unreachable the panel stays collapsed (the button is not highlighted) and a page-top notice explains the concrete reason, suggesting to start the local ComfyUI (make sure the backend can detect its port) or to check the remote server address in Settings; when reachable it stays quiet, briefly showing "connection OK" only on the down-to-up transition.
 
-<p align="center"><img src="images/panel.png" width="70%" alt="插件主面板：工作流 / 资产 / 队列" title="插件主面板：工作流 / 资产 / 队列" /></p>
+<p align="center"><img src="images/panel.png" width="70%" alt="Main panel: Workflows / Assets / Queue" title="Main panel: Workflows / Assets / Queue" /></p>
 
-### 加载区（媒体加载器）
+### Load area (media loader)
 
-工作流页顶部的媒体加载器，仿 ComfyUI LoadImage 节点：图片 / 视频 / 音频可视化选择（可就地试听）、粘贴上传、多加载位。已放入的素材按顺序自动填进工作流里未显式指定的加载参数——**Agent 不需要猜文件名**；未传 `width`/`height` 时自动匹配源图分辨率。上传按内容哈希去重命名。
+The media loader at the top of the Workflows tab, modeled on ComfyUI's LoadImage node: visual picking of images / videos / audio (with inline playback), paste upload, multiple slots. Filled slots automatically feed the workflow's loader parameters that were not explicitly set - **the agent never guesses file names**; when `width`/`height` are not passed, the source image's resolution is matched automatically. Uploads are deduplicated and named by content hash.
 
-`comfyui_workflow list` 的 `loadArea` 字段会把加载位数与内容暴露给 Agent。
+The `loadArea` field of `comfyui_workflow list` exposes the slot count and contents to the agent.
 
-### 工作流技能包（给 Agent 的说明书）
+### Workflow skill packs (an instruction manual for the agent)
 
-参数清单只能告诉 Agent"有哪些旋钮"，说不出"这个工作流适合什么、哪一步会翻车"。复杂工作流可以挂一个**技能包**（面板工作流卡片上点「技能包」按钮启用）：
+A parameter inventory can only tell the agent "which knobs exist", not "what this workflow is good at and where it breaks". Complex workflows can carry a **skill pack** (enable it via the "Skill pack" button on a workflow card in the panel):
 
 ```
-<数据目录>/skills/<工作流>/
-  SKILL.md          # 主文档：适用场景 / 关键参数 / 注意事项
-  references/       # 参考文档：风格合集、排错记录
-  assets/           # 参考图等素材（可在面板预览）
+<dataDir>/skills/<workflow>/
+  SKILL.md          # main document: when to use / key parameters / caveats
+  references/       # reference docs: style collections, troubleshooting notes
+  assets/           # reference images and other media (previewable in the panel)
 ```
 
-- **按需三级披露，不占常驻上下文**：`comfyui_workflow list` 只有一行摘要 → 选中工作流后 `action: skill` 取正文 → 正文点名某份参考文档时才读那一篇。几十个工作流各带整套文档，平时对话成本也只是一行摘要。
-- **面板编辑**：左栏文件列表 + 右栏编辑器，支持导入（按扩展名自动分目录）、自定义子目录、图片预览、把整个技能包目录挪到别的盘或同步盘（设置页 `技能包目录`）。
-- **Agent 也能写**：`comfyui_skill` 工具让 Agent 查看/编写技能包——踩到坑就 `append` 进 SKILL.md，下次（换个会话也一样）直接复用经验。
-- **运行前必读**：可勾选「运行前必读」，勾上后 Agent 本会话没读过该技能包就调 `run` 会被拒绝并提示先读。
+- **Three-level disclosure on demand, no standing context cost**: `comfyui_workflow list` shows one summary line -> after picking a workflow, `action: skill` fetches the body -> a specific references file is read only when the body names it. Dozens of workflows each with a full doc set still cost just one summary line per day of chatting.
+- **Edited in the panel**: file list + editor on the left/right, import (auto-bucketed by extension), custom sub-directories, image preview, and moving the whole pack directory to another disk or sync drive (`Skill pack directory` in Settings).
+- **The agent can write too**: the `comfyui_skill` tool lets the agent browse/author packs - when it steps on a pitfall it `append`s to SKILL.md, and the next session reuses the lesson directly.
+- **Required reading before runs**: tick "Read before running", and after that a `run` in a session that has not read the pack is refused with a prompt to read it first.
 
-### 媒体代理与设置
+### Media proxy and settings
 
-生成文件经同源路由（`/comfyui/media`）按文件名转发，不依赖 ComfyUI 内存态历史——重启或清空历史后旧结果照样能打开。浏览器不直接接触 ComfyUI：无 CORS、无混合内容、API Key 不下发。
+Generated files are served by file name through a same-origin route (`/comfyui/media`) and do not depend on ComfyUI's in-memory history - old results still open after a ComfyUI restart or a cleared history. The browser never touches ComfyUI directly: no CORS, no mixed content, no API key shipped to the client.
 
-DH 设置页新增 "ComfyUI" 分区：服务器地址、API Key 环境变量名、本机 ComfyUI 目录、媒体访问地址、测试连接、界面语言切换，改完即生效，无需改 `cordis.yml`。
+The DH settings page gains a "ComfyUI" section: server address, API-key environment-variable name, local ComfyUI directories, media access base, connection test, and interface-language switch - saves apply live, no `cordis.yml` edits.
 
-## 安装
+## Install
 
 ```sh
 # web profile
@@ -85,38 +85,38 @@ dsh plugin --profile web add dsh-comfyui
 dsh plugin --profile desktop add dsh-comfyui
 ```
 
-重启应用后：侧边栏出现面板入口，设置页出现 "ComfyUI" 分区，Agent 立即获得全部工具与配套 skill。
+After restarting the app: the panel entry appears in the sidebar, the settings page gains the "ComfyUI" section, and the agent immediately gets all tools and the companion skill.
 
-## 使用
+## Usage
 
-直接告诉 Agent，例如：
+Just tell the agent, for example:
 
-- "用 ComfyUI 画一张红猫的图"
-- "把这幅图转成赛博朋克风格"
-- "把加载区这张动漫图转成真人照片，分辨率跟原图一致"
-- "生成一段 5 秒的短视频：日落下的城市"
-- "用我之前在 ComfyUI 里保存的 Krea-Afterlight 跑一下"（若该图还没提取，Agent 会转告你先去面板点**提取**）
+- "Draw a red cat with ComfyUI"
+- "Turn this picture into cyberpunk style"
+- "Convert the anime image in the load area to a photoreal portrait, same resolution as the original"
+- "Generate a 5-second clip: a city at sunset"
+- "Run my Krea-Afterlight workflow I saved in ComfyUI earlier" (if that canvas has not been extracted yet, the agent will ask you to press **Extract** in the panel first)
 
-远程 ComfyUI 若位于需鉴权的代理之后，通过凭据存储或 `apiKeyEnv` 指定的环境变量（默认 `COMFYUI_API_KEY`）提供密钥，绝不发给浏览器。
+For a remote ComfyUI behind an authenticating proxy, provide the key via the credential store or the environment variable named by `apiKeyEnv` (default `COMFYUI_API_KEY`); it is never sent to the browser.
 
-## 配置
+## Configuration
 
-`cordis.yml` 的 `comfyui` 段（多数可在设置页改）：
+The `comfyui` section in `cordis.yml` (most of it editable in the settings page):
 
-| 键 | 默认值 | 说明 |
+| Key | Default | Description |
 | --- | --- | --- |
-| `baseUrl` | `http://127.0.0.1:8188` | ComfyUI 服务器地址 |
-| `apiKeyEnv` | `COMFYUI_API_KEY` | 可选 API Key 的环境变量 / 凭据名 |
-| `dataDir` | *（DSH 数据目录）* | 工作流库与资产索引存放位置 |
-| `comfyuiDirs` | `[]` | 本机 ComfyUI 安装目录列表（可多条），Agent 据此定位 models、自定义节点、TTS 音色库 |
-| `outputDir` | `''`（自动推断） | ComfyUI 输出目录（删除资产时定位文件用） |
-| `mediaHost` | `''`（自动检测） | 生成媒体的外网访问基址 |
-| `skillsDir` | `''`（默认 `dataDir/skills`） | 技能包根目录（绝对路径，可放同步盘 / 版本库） |
+| `baseUrl` | `http://127.0.0.1:8188` | ComfyUI server address |
+| `apiKeyEnv` | `COMFYUI_API_KEY` | Environment variable / credential name for the optional API key |
+| `dataDir` | *(DSH data dir)* | Where the workflow library and asset index live |
+| `comfyuiDirs` | `[]` | Local ComfyUI install directories (multiple allowed); the agent uses them to locate models, custom nodes, TTS voice libraries |
+| `outputDir` | `''` (auto-inferred) | ComfyUI output directory (used to locate files when deleting assets) |
+| `mediaHost` | `''` (auto-detected) | External base URL for generated media |
+| `skillsDir` | `''` (defaults to `dataDir/skills`) | Skill-pack root (absolute path; may live on a sync drive or in a repo) |
 
-## 环境要求
+## Requirements
 
-- DeepSeek Harness（`web` / `desktop` profile）
-- 一个运行中的 [ComfyUI](https://github.com/comfystack/ComfyUI) 服务器（默认 `http://127.0.0.1:8188`）
+- DeepSeek Harness (`web` / `desktop` profile)
+- A running [ComfyUI](https://github.com/comfystack/ComfyUI) server (default `http://127.0.0.1:8188`)
 
 ## License
 
