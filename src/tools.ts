@@ -109,6 +109,16 @@ export interface ComfyUIRuntime {
     file: string
     mode: 'all' | 'split' | 'main'
   }): Promise<{ ok: true; saved: StoredWorkflow[]; analysis: GraphAnalysis; warnings: string[] } | { ok: false; error: string }>
+  /** Analyze a graph handed in as raw JSON bytes (the panel's Import JSON of a
+   * canvas-format file; the file-based pair reads from ComfyUI's userdata). */
+  analyzeGraphBytes(bytes: Uint8Array): GraphAnalysis | { ok: false; error: string }
+  /** Extract from graph bytes; baseName names new entries when the graph has
+   * no executable component under the requested mode. */
+  extractGraphBytes(input: {
+    bytes: Uint8Array
+    mode: 'all' | 'split' | 'main'
+    baseName: string
+  }): Promise<{ ok: true; saved: StoredWorkflow[]; analysis: GraphAnalysis; warnings: string[] } | { ok: false; error: string }>
 }
 
 /** Execution identity handed to tool execute. */

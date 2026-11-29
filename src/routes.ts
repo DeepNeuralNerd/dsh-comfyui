@@ -1240,6 +1240,63 @@ export function mountComfyUIRoutes(ctx: Context, runtime: ComfyUIRuntime): (() =
 
   disposers.push(webServer.register({
     kind: 'exact',
+    path: '/comfyui/comfy-workflows/analyze-bytes',
+    handler: withHint(async (request, response) => {
+      if (!methodIs(request, 'POST')) {
+        sendJson(response, 405, { error: 'method not allowed' })
+        return
+      }
+      if (!sameOrigin(request)) {
+        sendJson(response, 403, { error: 'forbidden: same-origin requests only' })
+        return
+      }
+      // Raw JSON bytes: the panel's Import JSON of a canvas-format file that
+      // only exists in the browser (never saved to ComfyUI's userdata).
+      const raw = await readRawBody(request)
+      if (raw.length === 0) {
+        sendJson(response, 400, { error: 'empty body' })
+        return
+      }
+      sendJson(response, 200, { ok: true, analysis: runtime.analyzeGraphBytes(raw) })
+    }),
+  }))
+
+  disposers.push(webServer.register({
+    kind: 'exact',
+    path: '/comfyui/comfy-workflows/extract-bytes',
+    handler: withHint(async (request, response) => {
+      if (!methodIs(request, 'POST')) {
+        sendJson(response, 405, { error: 'method not allowed' })
+        return
+      }
+      if (!sameOrigin(request)) {
+        sendJson(response, 403, { error: 'forbidden: same-origin requests only' })
+        return
+      }
+      const query = new URL(request.url ?? '/', 'http://localhost').searchParams
+      const mode = query.get('mode') === 'all' || query.get('mode') === 'split' || query.get('mode') === 'main'
+        ? (query.get('mode') as 'all' | 'split' | 'main')
+        : undefined
+      if (mode === undefined) {
+        sendJson(response, 400, { error: 'mode (all|split|main) is required' })
+        return
+      }
+      const raw = await readRawBody(request)
+      if (raw.length === 0) {
+        sendJson(response, 400, { error: 'empty body' })
+        return
+      }
+      const result = await runtime.extractGraphBytes({ bytes: raw, mode, baseName: query.get('name') ?? '' })
+      if (!result.ok) {
+        sendJson(response, 422, { error: result.error })
+        return
+      }
+      sendJson(response, 200, { ok: true, saved: result.saved, analysis: result.analysis, warnings: result.warnings })
+    }),
+  }))
+
+  disposers.push(webServer.register({
+    kind: 'exact',
     path: '/comfyui/comfy-workflows/extract',
     handler: withHint(async (request, response) => {
       if (!methodIs(request, 'POST')) {

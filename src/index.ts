@@ -282,6 +282,15 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
       const graph = await client.getUserDataFile(`workflows/${file}`)
       return analyzeGraph(graph)
     },
+    analyzeGraphBytes: (bytes) => {
+      let graph: unknown
+      try {
+        graph = JSON.parse(Buffer.from(bytes).toString('utf8'))
+      } catch {
+        return { ok: false, error: 'Not valid JSON' }
+      }
+      return analyzeGraph(graph)
+    },
     extractComfyWorkflow: async ({ file, mode }) => {
       const client = runtime.createClient(await resolveApiKey(ctx, resolved.apiKeyEnv))
       const [graph, objectInfo] = await Promise.all([
@@ -344,6 +353,78 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
           parameters,
           source: 'comfyui',
           comfyuiFile: file,
+        })
+        if (!result.ok) return result
+        saved.push(result.workflow)
+      }
+      if (saved.length === 0) {
+        return { ok: false, error: 'Nothing to extract: every component lacks output nodes or was skipped' }
+      }
+      return { ok: true, saved, analysis, warnings }
+    },
+    extractGraphBytes: async ({ bytes, mode, baseName }) => {
+      let graph: unknown
+      try {
+        graph = JSON.parse(Buffer.from(bytes).toString('utf8'))
+      } catch {
+        return { ok: false, error: 'Not valid JSON' }
+      }
+      const analysis = analyzeGraph(graph)
+      if (!analysis.ok) return { ok: false, error: analysis.error }
+      if (analysis.components.length === 0) {
+        return { ok: false, error: 'The graph has no executable component (all nodes bypassed or dangling)' }
+      }
+      const client = runtime.createClient(await resolveApiKey(ctx, resolved.apiKeyEnv))
+      const objectInfo = await client.objectInfo()
+      // Same job shapes as the file-based path, but named from baseName: the
+      // bytes path has no server-side file, so the editor's current name (or
+      // the dropped file's) is the only name the user recognizes.
+      const base = baseName.replace(/\.json$/i, '').slice(0, 40) || 'graph-import'
+      const jobs: Array<{ name: string; description: string; includeNodeIds: Set<number> }> = []
+      if (mode === 'all') {
+        jobs.push({
+          name: base,
+          description: `Extracted whole from an imported graph: ${analysis.components.length} components merged into one runnable workflow.`,
+          includeNodeIds: new Set(analysis.components.flatMap((component) => component.nodeIds)),
+        })
+      } else if (mode === 'main') {
+        const main = analysis.components[0]
+        if (main === undefined) return { ok: false, error: 'The graph has no extractable component' }
+        jobs.push({
+          name: `${base} \u00b7 Main flow`,
+          description: `Main flow extracted from an imported graph (${main.size} nodes).`,
+          includeNodeIds: new Set(main.nodeIds),
+        })
+      } else {
+        for (const component of analysis.components) {
+          jobs.push({
+            name: `${base} \u00b7 Component ${component.index}`,
+            description: `Component ${component.index} extracted from an imported graph (${component.size} nodes).`,
+            includeNodeIds: new Set(component.nodeIds),
+          })
+        }
+      }
+      const saved: StoredWorkflow[] = []
+      const warnings: string[] = []
+      for (const job of jobs) {
+        const converted = convertGraphToApi(graph, objectInfo, { includeNodeIds: job.includeNodeIds })
+        if (!converted.ok) return { ok: false, error: `${job.name}: ${converted.error}` }
+        for (const warning of converted.warnings) warnings.push(`${job.name}: ${warning}`)
+        const hasOutput = Object.values(converted.workflow).some((node) => {
+          const def = objectInfo[node.class_type] as { output_node?: boolean } | undefined
+          return def?.output_node === true
+        })
+        if (!hasOutput) {
+          warnings.push(`${job.name}: the component has no output nodes (ComfyUI cannot queue it); skipped`)
+          continue
+        }
+        const parameters = analyzeWorkflowParameters(converted.workflow, objectInfo)
+        const result = await store.saveWorkflow({
+          name: job.name.slice(0, 80),
+          description: job.description,
+          workflow: converted.workflow,
+          parameters,
+          source: 'user',
         })
         if (!result.ok) return result
         saved.push(result.workflow)

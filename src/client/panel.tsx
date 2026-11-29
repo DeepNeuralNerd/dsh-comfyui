@@ -195,9 +195,12 @@ type AnalyzePayload = { ok: boolean; error?: string; analysis?: GraphAnalysis | 
 
 type ExtractMode = 'all' | 'split' | 'main'
 
-/** Extract-dialog state: the graph file being extracted. */
+/** Extract-dialog state: the graph file being extracted, or raw imported
+ * graph bytes (the Import JSON path, for a canvas file that was never saved
+ * to ComfyUI; `file` then carries the imported file's display name). */
 interface ExtractState {
   file: string
+  bytes?: ArrayBuffer
   analysis: GraphAnalysis | null
   error: string | null
   mode: ExtractMode
@@ -2339,10 +2342,16 @@ function WorkflowsTab({ t }: ComfyUIPanelProps): ReturnType<typeof h> {
   }
 
   const save = async (): Promise<void> => {
+    const name = String(editing?.name ?? '')
+    // Two same-named workflows are indistinguishable in the list and the run
+    // menu (a user actually hit this); warn after a successful save so the
+    // notice never blocks or discards what the user just did.
+    const clash = name !== '' && (list ?? []).some((entry) => entry.name === name && entry.id !== editing?.id)
     const id = await persist()
     if (id === null) return
     setEditing(null)
     await load()
+    if (clash) setNotice(t('wfNameExistsNotice'))
   }
 
   /** Save the draft, then immediately queue it with the saved parameters. */
@@ -2391,15 +2400,17 @@ function WorkflowsTab({ t }: ComfyUIPanelProps): ReturnType<typeof h> {
     void remove(workflow.id)
   }
 
-  const openExtract = (file: string): void => {
+  const openExtract = (file: string, bytes?: ArrayBuffer): void => {
     setError(null)
-    setExtract({ file, analysis: null, error: null, mode: 'split' })
+    setExtract({ file, ...(bytes !== undefined ? { bytes } : {}), analysis: null, error: null, mode: 'split' })
   }
 
   const runExtract = async (state: ExtractState): Promise<void> => {
     setBusy(true)
     try {
-      const data = (await postJson('/comfyui/comfy-workflows/extract', { file: state.file, mode: state.mode })) as { ok: boolean; saved: WorkflowEntry[]; warnings: string[]; error?: string }
+      const data = (state.bytes !== undefined
+        ? await fetch(`/comfyui/comfy-workflows/extract-bytes?mode=${state.mode}&name=${encodeURIComponent(state.file)}`, { method: 'POST', body: state.bytes }).then((response) => response.json()).catch(() => ({}))
+        : await postJson('/comfyui/comfy-workflows/extract', { file: state.file, mode: state.mode })) as { ok: boolean; saved: WorkflowEntry[]; warnings: string[]; error?: string }
       if (data.ok !== true) throw new Error(data.error ?? 'failed to extract')
       setNotice(`${state.file} → ${t('wfExtractedNotice')}${data.warnings.length > 0 ? `（${t('error')}: ${data.warnings.join('；')}）` : ''}`)
       setExtract(null)
@@ -2416,13 +2427,26 @@ function WorkflowsTab({ t }: ComfyUIPanelProps): ReturnType<typeof h> {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as unknown
+        // Canvas-format files (nodes/links arrays) cannot be saved as API
+        // workflows; route them to the extract dialog instead of failing the
+        // save with "node \"last_node_id\" must be an object". The dialog
+        // analyzes the raw bytes server-side, same rules as the file-based flow.
+        const looksLikeGraph = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+          && Array.isArray((parsed as Record<string, unknown>).nodes)
+          && Array.isArray((parsed as Record<string, unknown>).links)
+        if (looksLikeGraph && reader.result instanceof ArrayBuffer) {
+          setError(null)
+          setNotice(null)
+          openExtract(file.name.replace(/\.json$/i, ''), reader.result)
+          return
+        }
         setEditing({ name: file.name.replace(/\.json$/i, ''), workflow: parsed as Record<string, unknown> })
         setError(null)
       } catch {
         setError(t('wfJsonError'))
       }
     }
-    reader.readAsText(file)
+    reader.readAsArrayBuffer(file)
   }
 
   const view = async (file: string): Promise<void> => {
@@ -2607,7 +2631,23 @@ function WorkflowsTab({ t }: ComfyUIPanelProps): ReturnType<typeof h> {
     ),
   )
 
-  return h('div', null,
+  const [dropOver, setDropOver] = useState(false)
+  return h('div', {
+    onDragOver: (event: { dataTransfer?: { types?: string[] }; preventDefault: () => void }) => {
+      if (event.dataTransfer?.types?.includes('Files') === true) {
+        event.preventDefault()
+        setDropOver(true)
+      }
+    },
+    onDragLeave: () => setDropOver(false),
+    onDrop: (event: { dataTransfer?: { files?: FileList | null }; preventDefault: () => void }) => {
+      event.preventDefault()
+      setDropOver(false)
+      const file = event.dataTransfer?.files?.[0]
+      if (file !== undefined && /\.json$/i.test(file.name)) importFile(file)
+    },
+  },
+    dropOver ? h('div', { className: 'dsc-hint dsc-ok' }, t('wfDropJsonHint')) : null,
     h('div', { className: 'dsc-toolbar' },
       h('button', { className: 'dsc-btn', disabled: busy, onClick: () => { setEditing({ workflow: {}, parameters: [], tags: [] }); setError(null) } }, t('wfAdd')),
       h('label', { className: 'dsc-btn' },
@@ -2647,8 +2687,12 @@ function ExtractDialog(props: {
   useEffect(() => {
     if (state.analysis === null && state.error === null) {
       let cancelled = false
-      void getJson<AnalyzePayload>(`/comfyui/comfy-workflows/analyze?file=${encodeURIComponent(state.file)}`)
-        .then((data) => {
+      const analyzeRequest: Promise<unknown> = state.bytes !== undefined
+        ? fetch('/comfyui/comfy-workflows/analyze-bytes', { method: 'POST', body: state.bytes }).then((response) => response.json())
+        : getJson<AnalyzePayload>(`/comfyui/comfy-workflows/analyze?file=${encodeURIComponent(state.file)}`)
+      void analyzeRequest
+        .then((raw) => {
+          const data = raw as AnalyzePayload
           if (cancelled) return
           if (data.ok !== true || data.analysis === undefined) onUpdate({ ...state, error: data.error ?? 'failed to analyze' })
           else if (data.analysis.ok !== true) onUpdate({ ...state, error: data.analysis.error })

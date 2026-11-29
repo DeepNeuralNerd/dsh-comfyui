@@ -140,6 +140,9 @@ export const zh = {
   wfLibrarySection: 'API 工作流',
   wfRefresh: '刷新',
   wfImportFile: '导入 JSON',
+  wfGraphDetected: '检测到图工作流格式 - 选择提取为可运行工作流的方式：',
+  wfNameExistsNotice: '提示：已有同名工作流 - 建议改名以便区分。',
+  wfDropJsonHint: '拖入 .json 即可导入或提取',
   // workflow preset transfer (export / import)
   exportPresets: '导出预设',
   importPresets: '导入预设',
@@ -420,6 +423,9 @@ export const en = {
   wfLibrarySection: 'API workflows',
   wfRefresh: 'Refresh',
   wfImportFile: 'Import JSON',
+  wfGraphDetected: 'Graph format detected - choose how to extract it into runnable workflows:',
+  wfNameExistsNotice: 'Heads up: another workflow already uses this name - edit the name to keep them apart.',
+  wfDropJsonHint: 'Drop a .json here to import or extract it',
   // workflow preset transfer (export / import)
   exportPresets: 'Export presets',
   importPresets: 'Import presets',
