@@ -16,7 +16,7 @@ import { QueueTracker } from './queue.js'
 import { convertGraphToApi, flattenDynamicCombos } from './convert.js'
 import { analyzeGraph } from './analyze.js'
 import { ProgressTracker } from './progress.js'
-import { COMFYUI_SKILL } from './skill.js'
+import { COMFYUI_SKILL_EN } from './skill.js'
 import type { StoredWorkflow } from './store.js'
 import { analyzeWorkflowParameters, applyWorkflowParameters, type Workflow } from './params.js'
 import { createWorkflowSkillPacks } from './skillpack.js'
@@ -291,7 +291,7 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
       const analysis = analyzeGraph(graph)
       if (!analysis.ok) return { ok: false, error: analysis.error }
       if (analysis.components.length === 0) {
-        return { ok: false, error: '图里没有可执行的分量（所有节点都被绕过或悬空）' }
+        return { ok: false, error: 'The graph has no executable component (all nodes bypassed or dangling)' }
       }
       const base = file.replace(/\.json$/i, '').slice(0, 40)
       const groupLabel = (component: { groups: string[] }): string =>
@@ -300,24 +300,24 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
       if (mode === 'all') {
         jobs.push({
           name: base,
-          description: `从 ComfyUI 图工作流 ${file} 整体提取：${analysis.components.length} 个分量合成一个运行工作流。`,
+          description: `Extracted whole from ComfyUI graph workflow ${file}: ${analysis.components.length} components merged into one runnable workflow.`,
           includeNodeIds: new Set(analysis.components.flatMap((component) => component.nodeIds)),
         })
       } else if (mode === 'main') {
         const main = analysis.components[0]
         if (main === undefined) {
-          return { ok: false, error: '图里没有可提取的分量' }
+          return { ok: false, error: 'The graph has no extractable component' }
         }
         jobs.push({
-          name: `${base} · 主流程`,
-          description: `从 ComfyUI 图工作流 ${file} 提取主流程（${main.size} 节点）${groupLabel(main)}。`,
+          name: `${base} · Main flow`,
+          description: `Main flow extracted from ComfyUI graph workflow ${file} (${main.size} nodes)${groupLabel(main)}.`,
           includeNodeIds: new Set(main.nodeIds),
         })
       } else {
         for (const component of analysis.components) {
           jobs.push({
-            name: `${base} · 分量${component.index}${groupLabel(component)}`,
-            description: `从 ComfyUI 图工作流 ${file} 提取第 ${component.index} 个分量（${component.size} 节点）${groupLabel(component)}。`,
+            name: `${base} · Component ${component.index}${groupLabel(component)}`,
+            description: `Component ${component.index} extracted from ComfyUI graph workflow ${file} (${component.size} nodes)${groupLabel(component)}.`,
             includeNodeIds: new Set(component.nodeIds),
           })
         }
@@ -333,7 +333,7 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
           return def?.output_node === true
         })
         if (!hasOutput) {
-          warnings.push(`${job.name}：分量没有任何输出节点（ComfyUI 无法排队），已跳过`)
+          warnings.push(`${job.name}: the component has no output nodes (ComfyUI cannot queue it); skipped`)
           continue
         }
         const parameters = analyzeWorkflowParameters(converted.workflow, objectInfo)
@@ -349,7 +349,7 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
         saved.push(result.workflow)
       }
       if (saved.length === 0) {
-        return { ok: false, error: '没有可提取的分量：所有分量都无输出节点或被跳过' }
+        return { ok: false, error: 'Nothing to extract: every component lacks output nodes or was skipped' }
       }
       return { ok: true, saved, analysis, warnings }
     },
@@ -395,8 +395,8 @@ export async function apply(ctx: Context, entryConfig: Partial<Record<keyof Conf
     const skills = ctx.get('skills') as { register(skill: unknown): () => void } | undefined
     if (skills === undefined) return () => {}
     return skills.register({
-      ...COMFYUI_SKILL,
-      content: COMFYUI_SKILL.content,
+      ...COMFYUI_SKILL_EN,
+      content: COMFYUI_SKILL_EN.content,
     })
   }, 'dsh-comfyui: skill')
 

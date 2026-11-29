@@ -181,3 +181,184 @@ TTS-Audio-Suite（\`{comfyuiDir}/custom_nodes/tts_audio_suite\`）的"🎭 Chara
 - 工具栏"导出预设 / 导入预设"：导出把选中的运行工作流连同参数与技能包打包成一个 .zip 预设包；导入选中包内的工作流后**创建为新工作流**（重名自动加"（导入）"后缀），不会覆盖库里已有的工作流，技能包一并还原（超限文件会跳过并提示）。用户要换机 / 备份 / 分享工作流时引导用这对按钮。
 `,
 }
+
+/**
+ * English variant of the companion skill (this fork's default). Same contract,
+ * same name and rank; only the wording is English. COMFYUI_SKILL above stays
+ * the upstream Chinese text for reference and for anyone who prefers it.
+ */
+export const COMFYUI_SKILL_EN = {
+  name: 'dsh-comfyui-workflows',
+  source: 'runtime',
+  description: 'Entry point for generating images/video/audio with ComfyUI (text-to-image, image-to-image, text-to-video, TTS, etc.): first use comfyui_workflow list to pick a saved workflow, then run it. Also covers workflow management: distinguishing graph workflows (canvases saved on the ComfyUI server, derivative items) from API workflows (runnable items), analyzing multiple independent flows (connected components) inside one canvas, and the graph-to-API extraction rules plus panel-operation guidance. Includes quick lookups for the local environment (user ComfyUI directories) and the TTS-Audio-Suite voice library, and refreshing workflow parameter snapshots. Load when handling comfyui_workflow, when locating user ComfyUI files or the voice library, or when the user asks to run a workflow saved in ComfyUI.',
+  whenToUse: 'When the user wants to generate anything with ComfyUI (list first, then run); when the user asks to run or manage workflows saved in ComfyUI, or comfyui_workflow list shows graph workflows that are not extracted yet; when deciding whether one canvas contains multiple independent flows, or explaining why a workflow cannot run directly; when querying the TTS-Audio-Suite voice library or refreshing a saved workflow\u2019s voice-parameter snapshot, or locating the user\u2019s local ComfyUI directory; or when a workflow in comfyui_workflow list carries a skill-pack marker that must be read before running.',
+  content: `# dsh-comfyui Workflow Management
+
+## Generating content: the first step is always comfyui_workflow list
+
+When the user wants to generate anything (image, video, audio - text-to-image, image-to-image, TTS, etc.):
+
+1. **Call \`comfyui_workflow action: list\` first** and pick a suitable workflow by name, description and tags. Library workflows were set up by the user for this server; their models and nodes are available.
+2. If a workflow has a skill pack, read it first with \`action: skill { id }\`, then \`comfyui_workflow run { id, parameters }\` (details in "The correct workflow-run flow" below).
+3. \`comfyui_object_info\` and \`comfyui_run\` are **not the generation entry points**; they are only for hand-written workflows (next section). Do not use them when the library has a suitable workflow.
+4. Call tools directly when you can (the generation card only shows in the conversation); calling from run_code also works - follow the \`report\` field of the return value.
+
+## Hand-written workflows (secondary: quick tests, or building a workflow for this machine)
+
+Only when the library has no suitable workflow, for a quick test, or when creating a new workflow for this environment. Fixed steps:
+
+1. **Check the environment**: \`comfyui_object_info { filter }\` for node class names, inputs and the model file names the loaders actually offer (e.g. \`filter: "Loader"\`).
+2. **Hand-write the API JSON**: node id -> \`{ class_type, inputs }\`; links as \`["nodeIdString", outputSlot]\`; use only model names found in step 1.
+3. **Run a test**: \`comfyui_run { workflow }\`; on an error, fix the JSON per the message and re-run.
+
+If the result should stay usable long-term, tell the user to use "New workflow" in the panel and paste this JSON into the library; afterwards use list -> run.
+
+## The two workflow categories
+
+This plugin splits ComfyUI workflows into two categories:
+
+- **Graph workflows (derivative items)**: UI graphs (nodes/links/widgets) the user saved on the ComfyUI canvas - the "source". They cannot run directly. One graph may contain **several independent flows**.
+- **API workflows (runnable items)**: executable API-format prompts - the "run units". They are **extracted** from graphs, or pasted/imported directly by the user. Runs must use API workflows.
+
+\`comfyui_workflow action: list\` returns both: API workflows from the plugin library (\`workflows\`) and graph workflows saved on the ComfyUI server (\`comfyuiWorkflows\`, with \`extracted\` and \`derived\` lists).
+
+## Local environment (look here first; do not keep asking the user)
+
+- \`comfyui_workflow action: list\` always returns an \`env\` field: \`baseUrl\` (ComfyUI server address) and \`comfyuiDirs\` (the install directories the user configured under "ComfyUI directories" in settings; several are allowed - directory mappings, multiple instances, portable installs). **When you need the server address, or must locate files in the user\u2019s ComfyUI (models, custom nodes, voice library, output dir - all under these), run list once and read env.** Each call returns current values; changes made in the settings page apply immediately.
+- Empty \`comfyuiDirs\` = not configured: ask the user, or probe common locations (\`C:\\ComfyUI\`, \`D:\\ComfyUI\`, the ComfyUI desktop install \`...\\ComfyUI-Installs\\ComfyUI\\ComfyUI\`). Below, \`{comfyuiDir}\` means each directory in env.comfyuiDirs.
+
+## TTS-Audio-Suite voice library (refresh the snapshot first, then query; no plugin source digging needed)
+
+The "🎭 Character Voices" node (class \`CharacterVoicesNode\`) of TTS-Audio-Suite (\`{comfyuiDir}/custom_nodes/tts_audio_suite\`) picks voices via the \`voice_name\` dropdown. Voice data exists in **two copies, both of which go stale**: TTS\u2019s own in-process cache (drives the dropdown and the object_info COMBO), and the parameter snapshot dsh-comfyui stores with each saved workflow (the \`options\` / \`numberKind\` / min/max/step copied into \`~/.dsh/data/dsh-comfyui/workflows.json\` at save time, **never auto-updated afterwards**). **Correct order: refresh first, then query** - querying without refreshing can return mismatched lists, and a new voice will be rejected by pre-run validation.
+
+**Step 1: refresh** (once after new voices / node-definition changes):
+
+- **\`comfyui_workflow action: refresh { id: "<workflow id>" }\`** (one id at a time) does two things: (1) forces TTS-Audio-Suite to rescan the voice library (\`?refresh=1\`, invalidating the process cache so object_info\u2019s COMBO sees the new list); (2) reads the latest object_info and updates and **saves back** every parameter\u2019s options / numberKind / min/max/step for that workflow. Only object_info-derived fields change: the parameter set (including advanced parameters the user added manually in the panel) and default values are preserved. The return lists \`changed\` parameter names; unchanged ones are untouched. After refreshing, \`action: list\` shows the new options.
+- **Other plugins/programs refresh via**: the same-origin route \`POST /comfyui/workflows/refresh-params\`, body \`{ "id": "<workflow id>" }\`, returning \`{ ok, parameters, changed }\`. Calling it once after successfully designing a voice is enough; no need to re-save the workflow.
+- Consequence of not refreshing: the new voice\u2019s key is missing from the stale options, so passing it to \`action: run\` is rejected by pre-run validation ("parameter ... is not one of the allowed options") - **that is a stale snapshot, not an unrefreshed voice library**. The \`voice_name\` dropdown is unaffected (it queries object_info live) and shows new voices immediately in the panel.
+- Keep them apart: hitting \`?refresh=1\` alone (or having the user press R on the ComfyUI canvas) only rescans **TTS\u2019s process cache**; it does **not** update saved workflow snapshots. To bring snapshots along, use \`action: refresh\` / refresh-params for the affected workflow.
+
+**Step 2: query** (after refreshing, get the current list / metadata / preview):
+
+1. **HTTP query (preferred while ComfyUI is running)** - the plugin mounts voice-library endpoints on the ComfyUI server that return the full dropdown key list (the first entry is \`"none"\`, meaning "no voice, pass audio directly"):
+   - PowerShell: \`Invoke-RestMethod "{baseUrl}/api/tts-audio-suite/voice-library"\`
+   - curl: \`curl -s "{baseUrl}/api/tts-audio-suite/voice-library"\`
+   - Replace \`{baseUrl}\` with env.baseUrl. If you skipped step 1, you may append \`?refresh=1\` to force a TTS rescan (affects only the TTS cache, not snapshots).
+   - Single metadata: \`{baseUrl}/api/tts-audio-suite/voice-info?voice_name=<key>\`; preview audio: \`{baseUrl}/api/tts-audio-suite/voice-preview?voice_name=<key>\`.
+2. **File-system query (when you need voice file names/paths)** - voice-library directories (by priority):
+   - \`{comfyuiDir}/models/voices\` (primary; put new voices here)
+   - \`{comfyuiDir}/models/TTS/voices\`
+   - \`{comfyuiDir}/custom_nodes/tts_audio_suite/voices_examples/\` (plugin examples)
+   - Extra directories mapped under \`voices:\` in \`{comfyuiDir}/extra_model_paths.yaml\` (ComfyUI directories can be mapped; count all of them).
+   - Listing voices (PowerShell): \`Get-ChildItem "{comfyuiDir}\\models\\voices" -Recurse -File | Where-Object { $_.Extension -match "\\.(wav|mp3|flac|ogg)$" }\`
+
+**Rule**: one voice = an audio file (.wav/.mp3/.flac/.ogg/.m4a/.aac) + a same-named reference text (\`<name>.reference.txt\` preferred, else \`<name>.txt\`, non-empty). **Only when both exist** does it appear in the \`voice_name\` dropdown and the HTTP endpoints. Dropdown keys are relative paths (e.g. \`voices_examples/xxx.wav\`, \`TTS/voices/xxx.wav\`, \`subdir/voice.wav\`); use this key exactly in workflow parameters - never invent one. To add a voice: copy the audio + same-named txt into \`{comfyuiDir}/models/voices\`, then run the refresh in step 1.
+
+## Canvas analysis rules (deciding whether one graph is "multiple workflows")
+
+1. **groups (visual grouping) are just rectangles** - title + bounding box, no execution semantics. Do not treat them as workflow boundaries.
+2. **Fast Groups Bypasser (rgthree) activation state is not serialized**, but nodes inside bypassed groups carry \`mode: 4\`, a reliable signal - convert/extract **automatically skips** them (sections inactive at save time enter no runnable workflow).
+3. **A runnable unit = a connected component** (the set of active nodes connected via links). Dangling single nodes (Markdown, Fast Groups Bypasser, unconnected Primitives and other UI-only/unused nodes) are ignored automatically.
+4. Verdict:
+   - **1 connected component** -> one complete workflow (multiple groups are just its functional blocks); extract as-is.
+   - **Multiple connected components** -> the canvas holds several independent flows (the user may have placed them together just for testing). **Do not decide unilaterally**; give the choice to the user (panel extraction options): whole (merge into one; runs all) / per-component extraction (recommended; one runnable workflow per independent flow) / main flow only (largest component, usually the section under test). The panel\u2019s extraction dialog first shows the analysis report (node counts per component, groups involved).
+5. When the user says "run X that I saved in ComfyUI": if list shows that graph \`extracted: false\`, **first tell the user to "extract" it in the panel** (explain the whole/per-component/main-flow choice); do not try running the graph itself. If already extracted, run the libraryId in \`derived\`.
+
+## Technical rules for graph -> API extraction
+
+- **Node id references must be strings**: \`[String(nodeId), outputSlot]\`. The server does dictionary lookups by string key (execution.py validate_inputs); numeric references throw KeyError.
+- **Widget order comes from the graph node\u2019s own \`inputs\` array** (entries with \`widget.name\`, in array order), not from object_info order: it includes dynamic child widgets (e.g. TextGenerate\u2019s sampling_mode.temperature) and **linked widgets still occupy a widgets_values position**. object_info is only used to insert \`control_after_generate\` after INT inputs.
+- **\`control_after_generate\` placeholder**: for INT inputs named \`seed\`/\`noise_seed\` (or object_info explicitly declaring \`control_after_generate\`), the front-end renders a generate-after-control dropdown whose value occupies one widgets_values slot but has no API input - extraction consumes the value but writes nothing to the workflow; otherwise every following widget shifts (e.g. TTS-Audio-Suite has "fixed" after seed).
+- **Object-valued widgets_values** (e.g. VHS_VideoCombine): take values by name; skip internal state (objects carrying \`hidden\`, such as \`videopreview\`).
+- **Reroute and bypass (mode 4) nodes pass through**: output follows their first connected input.
+- **Virtual nodes: rewire first, then convert** (analysis and conversion share this rule): KJNodes \`SetNode\`/\`GetNode\` pair by name - a \`GetNode\` output connects to the upstream same-named \`SetNode\` (when several share the name, take the one with the largest \`order\` smaller than the GetNode\u2019s); consumer ends with no matching \`SetNode\` stay unconnected; rgthree \`Mute / Bypass Relay\`/\`Repeater\` links only propagate mute/bypass state, not data - drop them (the state is already stored in each node\u2019s \`mode\`).
+- **DynamicCombo V3 stays flat**: the main input\u2019s value is the selected option key string; sub-controls are flattened as \`main.sub\` (e.g. \`codec: "auto"\`). Do not wrap into \`{ key, inputs }\` - the server reassembles it itself, and wrapping makes it fail to match, causing missing-parameter errors at execute.
+- **Subgraph instances are not supported**: ask the user to convert the subgraph back to regular nodes in ComfyUI before extracting.
+- **Unregistered UI-only nodes**: for \`Primitive*\`, inline its first widget value; if a node\u2019s output is used and it is not a Primitive -> error.
+- **Output-slot overflow** (a saved graph claims 2 outputs for SaveImage but the server has 1) -> drop that reference and warn.
+- **Missing required inputs** (not in required, and not lazy/template types) -> hard error (the source graph itself is broken); never emit a workflow that "converts but cannot run". Inputs with \`COMFY_AUTOGROW_V3\`/\`template\`/\`lazy\` are exempt.
+- Every extracted runnable workflow is validated via \`POST /prompt\` first (nodeErrors must be empty) to count as successful.
+
+## Tunable parameters (pass at run time)
+
+- Each runnable workflow carries a set of **tunable parameters**: at extraction, prompts (text inputs), resolution (EmptyLatentImage width/height), steps (KSampler.steps), seed (KSampler.seed, random per run by default), duration (duration/length/frames), aspect ratio (aspect_ratio), and loader nodes (LoadImage/LoadVideo/LoadAudio image/video/audio files - values are file names on the server; users can drag-and-drop uploads in the panel) are recognized by **generic rules** (upload flags/file lists in object info), not for specific nodes. Inputs generic rules miss - like MiniMaxH3 composite loading (media_state JSON) - let the user add them under "Advanced parameters" in the panel; values shaped like a media JSON array split automatically into \`media_1/media_2/...\` reference slots (values are sub-directory file names; an empty string removes that slot). cfg/denoise and model choices are not included; workflows keep them as-is. Users can change defaults/random toggles or add advanced parameters (any node input) under "Edit workflow" in the panel.
+- The \`parameters\` field of each workflow in \`action: list\` output is the structured parameter list (\`name\` is the English parameter name, \`label\` the human meaning, \`default\` the default value, \`random\` whether it randomizes each run, \`numberKind\` the numeric type (\`int\` accepts integers only, decimals are rounded; \`float\` accepts decimals like cfg 7.5, denoise 0.6; absent means unknown type, pass decimals freely), \`options\` the dropdown option list, \`upload\` the loader upload type). Read it before use. Parameters with \`options\` must take values from the options (loaders may also prompt the user to drag-drop a new file).
+- At run time you may pass \`parameters\` to override: \`{"prompt": "new prompt", "seed": 42, "width": 1024}\`. Explicit values win over defaults; seed-like parameters randomize per the workflow setting when not passed. **Parameter names must use the English \`name\` from the list** (prompt/seed/width/height/steps/duration/aspect_ratio) - never invent; values for parameters with \`options\` must be inside the options or the run errors. Linked parameters like \`aspect_ratio\`: passing it alone makes \`size\` follow the new ratio\u2019s default size (e.g. 9:16 -> 768x1376); you may also pass \`size\` explicitly to override.
+
+## Load area and uploads (for the user)
+
+- At the **bottom** of the workflow-library page (runnable items) there is a "**Load area**" (like ComfyUI\u2019s LoadImage node): several **load slots** (one slot fills the panel; several lay out equally). Clicking any slot opens the picker - a top "All / Imported / Generated" navigation bar plus a paste/click upload zone on the right, with a masonry list below. Users add slots with "Add load slot", delete one via the x at a slot\u2019s top-right on hover, and the picker\u2019s first "empty" cell clears a slot while keeping it.
+- **Imported** = images/videos/audio in the ComfyUI input directory usable by loader nodes; **Generated** = results of earlier workflow runs (output; selecting one auto-copies it into input); **All** = both merged. Videos and audio play directly in the picker.
+- Paste/upload a new image -> auto-upload -> it appears in the list; click a file name -> it fills the slot and the picker closes (pixel size is recorded **at upload time** and shown under the large preview; older images without a record show no size and take no part in size matching).
+- **Default source material**: filled load slots fill the workflow\u2019s loader parameters **not passed explicitly**, in order - slot 1 -> the 1st image parameter, slot 2 -> the 2nd, video/audio parameters each take same-type slots; explicit values always win; parameters without a matching slot keep the workflow\u2019s own values. \`comfyui_workflow action: list\` output includes \`loadArea\` (\`slots\` count, \`loaded\` count, \`items\` file list) - **read it to know how many materials the user loaded**; do not keep asking. A \`[uploaded image: file name]\` marker in a chat message works the same: the file was already uploaded to ComfyUI\u2019s input directory by the paste-image button and is ready to use; names with a \`subfolder/\` prefix are passed as-is.
+- **Automatic size matching**: the panel records pixel sizes on upload/load. For image-to-image runs **without explicit width/height**, the plugin uses the source image\u2019s resolution as the output size (explicit values win). The large preview shows the selected image\u2019s size (e.g. \`1024x768\`).
+- **Naming and dedup**: uploads are named by content hash (\`origname_shorthash.ext\`, e.g. \`image_3f9a2b1c0d.png\`); re-uploading the same image reuses the existing file (no \`image(1).png\` duplicates).
+- Selecting a "Generated" image makes the plugin copy it from output to input (same name) so loader nodes can use it.
+
+## Workflow skill packs (who writes them, when to read)
+
+Some workflows have many parameters, many pitfalls, or a whole style-prompt set. Such a workflow can carry a **skill pack**: a \`SKILL.md\` (when to use / key parameters / cautions) plus sub-directories (\`references/\`, \`scripts/\`, \`assets/\`, \`templates/\`, \`agents/\" ... custom names allowed, one level only), stored under \`skills/<dir>/\`. Users write them in the panel; **you can also write them with the \`comfyui_skill\` tool** (below).
+
+Two tools are involved; do not mix their scopes:
+
+- **\`comfyui_workflow\` (the workflow tool)** manages the workflow-library layer. \`action: list\` lists **the whole library** (all API workflows + ComfyUI graph workflows + load area + env); **it is not a skill-pack listing** - a workflow with a pack just gets one more line \`Skill pack: <summary>\` (with file count and whether reading is mandatory); the body is not included. \`action: skill { id }\` fetches **one** workflow\u2019s \`SKILL.md\` body. **There is no "list all skill packs" command**: discovery is via the one-line summary in list; details must be fetched per id.
+- **\`comfyui_skill\` (the skill-pack tool)** manages the inside of **one** pack. Every action takes \`workflow_id\` and touches only that workflow\u2019s pack. Its \`action: list\` shows that pack\u2019s internal structure (files/sub-directories/sizes) - **not** a library-wide pack overview.
+
+Skill packs are **not resident in the conversation**; fetch in three steps as needed - do not skip steps or pre-read everything:
+
+1. In \`comfyui_workflow action: list\`, workflows with a pack show an extra \`Skill pack: <summary>\` line (mandatory ones read \`Skill pack (read before run)\`). That one sentence is your only clue.
+2. After deciding to use the workflow and before running, \`comfyui_workflow action: skill { id: "<workflow id>" }\` returns the \`SKILL.md\` body and the pack\u2019s **absolute directory**. The response is a \`<skill_content>\` block; follow its instructions.
+3. Only when the body names a reference document (e.g. \`references/styles.md\`) open it with a file-reading tool using "Base directory + relative path". \`assets/\` may hold reference images (png/jpg etc.) - read on demand with an image-capable tool. **Do not** read the whole directory up front - splitting into files exists so you take only what you need.
+
+Rules:
+- **"Read before run" is a boolean switch**: set via the panel\u2019s pack editor or \`comfyui_skill action: require { workflow_id, required: true }\` (\`false\` turns it off). It **only gates \`action: run\`**: calling run in a session that has not read that workflow\u2019s pack is rejected outright, and the error names \`action: skill { id }\` to run first; \`list\` / \`skill\` / \`get\` / \`refresh\` are unaffected.
+- **Gate granularity is "session x workflow"**: one read clears it - \`action: skill\`, or \`comfyui_skill action: read\` reaching \`SKILL.md\`, both count; later runs in the same session are not blocked. **A new session blocks again** (the gate state lives on the current agent session, not across sessions or workflows), so an agent in another session must read once too.
+- Skill packs were **written by the user for this workflow** and outrank your general experience: where they conflict with this skill\u2019s general rules, the pack wins.
+- A workflow without the \`Skill pack:\` line has none - do not guess or call \`action: skill\` (it reports "no skill pack"); to create one use \`comfyui_skill action: enable\`.
+
+### Maintaining packs yourself (the \`comfyui_skill\` tool)
+
+Packs are not read-only: \`comfyui_skill\` lets you inspect and write one workflow\u2019s pack; every action carries \`workflow_id\`. Action by action:
+
+- \`list\` - the pack\u2019s internal structure: file list (byte sizes), sub-directories (including empty ones), summary, mandatory flag, absolute directory. Only works if the pack exists (otherwise "no skill pack").
+- \`read { path }\` - read one file (e.g. \`references/styles.md\`); over 40k characters it truncates with a marker. Reaching \`SKILL.md\` clears the mandatory-read gate just like \`comfyui_workflow action: skill\`.
+- \`write { path, content }\` - **create or fully overwrite** a file. write on an existing file discards its old content: use it for new files or files you just created; to add to an existing file use \`append\`. Writing \`SKILL.md\` with the \`summary\` parameter updates the one-line summary shown in list.
+- \`append { path, content }\` - append to the end (auto blank-line separation), leaving existing content alone. Use for newly discovered pitfalls and addenda.
+- \`mkdir { name }\` - create one sub-directory level (\`references\` / \`scripts\` / \`templates\` ... custom; letters/digits/CJK/underscore/hyphen). mkdir first, then write into it - safer than writing \`dir/file\` directly.
+- \`rename { path, to }\` - rename/move. A bare \`to\` renames within the directory; \`to\` with a \`subdir/\` prefix moves it there. \`SKILL.md\` cannot be renamed.
+- \`delete { path }\` - delete one file. \`SKILL.md\` cannot be deleted; there is no whole-pack destroy action - that is the user\u2019s decision in the panel.
+- \`enable\` - **create a pack for a workflow that has none**: makes the directory + a skeleton \`SKILL.md\` (auto-listing all of the workflow\u2019s tunable parameter names as placeholders). **Creation happens only this way**: every other action requires an existing pack; without one, \`write\` / \`mkdir\` / \`read\` etc. report "no skill pack".
+- \`require { required: true/false }\` - toggle "read before run"; the same boolean as the panel checkbox - see the rules above.
+
+When to write:
+- **After running a workflow and hitting a pitfall** (a failing parameter combination, a nonexistent voice, video needing async, etc.), use \`append\` to add the conclusion to \`SKILL.md\`\u2019s cautions, or write a topic file under \`references/\`. The next run (in another session too) will not rediscover it.
+- **When a reusable set emerges** (a style-prompt collection, templates, parameter recipes), \`mkdir\` a directory (e.g. \`templates/\` or \`prompts/\`), \`write\` it in, then list one pointer line in \`SKILL.md\`.
+- **A workflow has no pack yet** but you judge it worthwhile: \`action: enable\` creates the directory and a skeleton (auto-listing all tunable parameter names); fill it in - do not overwrite the skeleton wholesale.
+
+Writing requirements:
+- \`SKILL.md\` **enters the context whole**, so it holds only "how to choose, how to fill, where it breaks" plus a directory pointing at other files. Bulk material goes into sub-directories for the later you to read on demand.
+- Pass the \`summary\` parameter when writing \`SKILL.md\` (one sentence saying when to use this workflow) - that sentence is the only clue list shows.
+- Write only **verified** conclusions; never record guesses as fact - packs are treated as authority by all later sessions.
+- Do not casually rewrite or delete user-written content; prefer \`append\`. There is no whole-pack destroy action - that is the user\u2019s decision in the panel.
+
+## The correct workflow-run flow (token-frugal)
+
+1. **Survey with list**: \`comfyui_workflow list\` shows each workflow\u2019s name, description, **tags** (image-to-image/text-to-image/text-to-video/image-to-video/reference-to-video/text-to-audio/reference-to-audio etc., custom ones allowed) and the \`parameters\` list (with human labels and defaults); pick the workflow that fits the scene. Tags filter the list in the panel.
+2. **Read the pack first if there is one**: a \`Skill pack:\` line in list means the user wrote a dedicated manual for it (when to use, how to fill parameters, which steps break). After picking it and before running, load the body with \`comfyui_workflow action: skill { id }\` and follow it. Workflows marked "read before run" refuse run calls until read. Skip this step for workflows without that line.
+3. **Parameter decisions**: work only from the listed parameters (keys are the English names) and choose/override suitable values - **no need to inspect the workflow\u2019s internals**.
+4. **Call run directly**: \`comfyui_workflow run { id, parameters: {...} }\`. The plugin takes the workflow JSON from the library and submits it to ComfyUI itself; you **pass only parameter overrides and never emit or copy the full workflow JSON** (a large token waste).
+   - **Parameters**: keys must match list exactly (typos are rejected); unpassed parameters use defaults. Fill prompt-like parameters from what the user asked, improvising from the request when unspecified.
+   - **Video/audio workflows always use \`mode: "async"\`**: generation takes minutes; sync would wait until timeout (generation aborted). async returns a job id at once - **after starting it, do not block** (no wait: true on the returned job, no sleep/polling): tell the user it is generating and **end this reply**; finish other independent work first if any. A completion notice wakes you; then call job_output once (without wait) to collect the result.
+   - **Results are final and already carry their addresses**: do not re-check status, assets, history or URL assembly.
+   - **Uniform post-generation behavior** (sync, async job_output, run_code alike): tell the user in one sentence what was generated (from the result\u2019s "Prompt used"), then paste the result\u2019s Markdown lines **verbatim into your reply** (images as \`![image 1](url)\`, video/audio as links) - that is where the user sees the result.
+   - Image generation can be sync (usually < 1 minute); when unsure of the output type, use async too.
+- \`action: get\` is only for **diagnostics/inspection** of workflow content (it dumps full JSON, heavy on tokens); it is **not the run path**.
+
+## Panel-operation guidance (relay to the user)
+
+- The panel\u2019s "Saved on ComfyUI" section lists each graph workflow: unextracted ones show "not extracted"; extracted ones show their derived runnable workflows.
+- Click **Extract**: single components extract directly; multiple components open the options dialog (analysis report + whole/per-component/main-flow). **View** shows the node inventory and JSON.
+- Users can also skip graphs entirely: "New workflow" in the plugin library pastes API JSON (or picks a .json file) to import a runnable workflow.
+- The toolbar\u2019s "Export preset / Import preset": export bundles selected runnable workflows with parameters and skill packs into one .zip; importing selected workflows from a package **creates new workflows** (name clashes append "(imported)"), never overwriting library entries, with skill packs restored (over-limit files are skipped with a notice). Guide users to this pair when moving machines, backing up, or sharing workflows.
+`,
+};

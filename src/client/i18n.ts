@@ -563,12 +563,12 @@ export type Lang = 'zh' | 'en'
 export const LANGS: readonly Lang[] = ['zh', 'en']
 const LANG_KEY = 'dsh-comfyui.lang'
 
-/** Current plugin UI language, read from localStorage (default zh). */
+/** Current plugin UI language, read from localStorage (default en; the fork's English-default variant). */
 export function getLang(): Lang {
   try {
-    return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh'
+    return localStorage.getItem(LANG_KEY) === 'zh' ? 'zh' : 'en'
   } catch {
-    return 'zh'
+    return 'en'
   }
 }
 

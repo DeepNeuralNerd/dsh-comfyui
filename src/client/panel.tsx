@@ -159,7 +159,7 @@ function isSkillImage(path: string): boolean {
 
 /** Preset workflow classification tags (users can add custom ones). Stored as
  * plain text, so the tag identity is the label itself. */
-const PRESET_TAGS = ['图生图', '文生图', '文生视频', '图生视频', '参考生视频', '文生音频', '参考生音频']
+const PRESET_TAGS = ['image-to-image', 'text-to-image', 'text-to-video', 'image-to-video', 'reference-to-video', 'text-to-audio', 'reference-to-audio']
 
 /** A workflow saved on the ComfyUI server (userdata/workflows). */
 interface ComfyUIWorkflowEntry {
@@ -1781,7 +1781,7 @@ function SkillPackEditor(props: {
 
   /** Re-read the pack listing and — only when nothing is unsaved — the file
    * currently open, so files added or replaced outside this panel (the agent
-   * writing via comfyui_skill, or the file manager after `打开目录`) show up
+   * writing via comfyui_skill, or the file manager after the `Open directory` button) show up
    * without leaving and re-entering the view. */
   const refreshFiles = async (): Promise<void> => {
     setBusy(true)

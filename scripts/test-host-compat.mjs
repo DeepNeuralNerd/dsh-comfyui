@@ -639,8 +639,8 @@ globalThis.fetch = realFetch
       9: { class_type: 'SaveImage', inputs: { images: ['8', 0], filename_prefix: 'ComfyUI' } },
     },
     parameters: [
-      { id: 'p1', name: 'prompt', label: '提示词', type: 'string', nodeId: '6', inputKey: 'text', default: 'a default cat' },
-      { id: 'p2', name: 'seed', label: '种子', type: 'number', nodeId: '3', inputKey: 'seed', default: 1 },
+      { id: 'p1', name: 'prompt', label: 'Prompt', type: 'string', nodeId: '6', inputKey: 'text', default: 'a default cat' },
+      { id: 'p2', name: 'seed', label: 'Seed', type: 'number', nodeId: '3', inputKey: 'seed', default: 1 },
     ],
   }]))
   const stub = createHostStub()
@@ -658,9 +658,9 @@ globalThis.fetch = realFetch
     const listing = render(await tool.execute({ action: 'list' }, direct))
     check(
       'workflow list: says unpassed parameters use defaults; the prompt is marked to fill (its default hidden), seed keeps its default',
-      listing.includes('未传的参数使用默认值') &&
-        listing.includes('  prompt(提示词) — 按用户需求填写，未明确时据需求自行发挥') && !listing.includes('a default cat') &&
-        listing.includes('  seed(种子，默认 1)'),
+      listing.includes('unpassed parameters use defaults') &&
+        listing.includes('  prompt(Prompt) - fill from what the user asked; improvise from the request when unspecified') && !listing.includes('a default cat') &&
+        listing.includes('  seed(Seed, default 1)'),
       listing,
     )
 

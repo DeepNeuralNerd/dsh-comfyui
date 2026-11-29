@@ -218,7 +218,7 @@ function resolveOrigin(
   if (node.type === 'Reroute') {
     const inputLink = (node.inputs ?? []).find((entry) => entry.link !== null)?.link
     if (inputLink === undefined || inputLink === null) {
-      dropReasons?.set(`${nodeId}:${slot}`, `上游节点 ${node.type}（id ${nodeId}）的直通输入没有连接`)
+      dropReasons?.set(`${nodeId}:${slot}`, `Pass-through input of upstream node ${node.type} (id ${nodeId}) is not connected`)
       return 'missing'
     }
     return resolveOutput(inputLink, links, nodesById, objectInfo, warnings, dropReasons)
@@ -228,7 +228,7 @@ function resolveOrigin(
   if (node.mode === 4) {
     const inputLink = (node.inputs ?? []).find((entry) => entry.link !== null)?.link
     if (inputLink === undefined || inputLink === null) {
-      dropReasons?.set(`${nodeId}:${slot}`, `上游节点 ${node.type}（id ${nodeId} 已绕过）的直通输入没有连接`)
+      dropReasons?.set(`${nodeId}:${slot}`, `Pass-through input of upstream node ${node.type} (id ${nodeId}, bypassed) is not connected`)
       return 'missing'
     }
     return resolveOutput(inputLink, links, nodesById, objectInfo, warnings, dropReasons)
@@ -239,7 +239,7 @@ function resolveOrigin(
   if (objectInfo[node.type] === undefined) {
     const value = Array.isArray(node.widgets_values) ? node.widgets_values[0] : undefined
     if (value === undefined) {
-      dropReasons?.set(`${nodeId}:${slot}`, `上游节点 ${node.type}（id ${nodeId}）是未注册的 UI-only 节点且没有内联值`)
+      dropReasons?.set(`${nodeId}:${slot}`, `Upstream node ${node.type} (id ${nodeId}) is an unregistered UI-only node with no inline value`)
       return 'missing'
     }
     return value
@@ -255,9 +255,9 @@ function resolveOrigin(
   if (outputCount !== undefined && slot >= outputCount) {
     dropReasons?.set(
       `${nodeId}:${slot}`,
-      `上游节点 ${node.type}（id ${nodeId}）的第 ${slot} 号输出在服务端不存在（该节点在 API 模式下只有 ${outputCount} 个输出）`,
+      `Output ${slot} of upstream node ${node.type} (id ${nodeId}) does not exist on the server (this node has only ${outputCount} output(s) in API mode)`,
     )
-    warnings.push(`节点 ${node.type} 的第 ${slot} 号输出在服务端不存在，已断开相关连线`)
+    warnings.push(`Output ${slot} of node ${node.type} does not exist on the server; the related links were dropped`)
     return 'missing'
   }
   return [String(nodeId), slot]
@@ -277,11 +277,11 @@ export function convertGraphToApi(
   objectInfo: Record<string, unknown>,
   options?: { includeNodeIds?: Set<number> },
 ): ConvertResult {
-  if (!isObject(graph)) return { ok: false, error: '不是 ComfyUI 图格式（缺少 nodes/links）' }
+  if (!isObject(graph)) return { ok: false, error: 'Not a ComfyUI graph format (missing nodes/links)' }
   const rawNodes = graph.nodes
   const rawLinks = graph.links
-  if (!Array.isArray(rawNodes)) return { ok: false, error: '缺少 nodes 数组' }
-  if (!Array.isArray(rawLinks)) return { ok: false, error: '缺少 links 数组' }
+  if (!Array.isArray(rawNodes)) return { ok: false, error: 'Missing nodes array' }
+  if (!Array.isArray(rawLinks)) return { ok: false, error: 'Missing links array' }
 
   const nodes = rawNodes.filter(isObject).map((raw) => {
     const id = typeof raw.id === 'number' ? raw.id : Number(raw.id)
@@ -333,11 +333,11 @@ export function convertGraphToApi(
     if (node.type === '' || UI_ONLY.has(node.type) || isVirtualNodeType(node.type)) continue
     if (node.mode === 4) continue
     if (node.type.startsWith('workflow')) {
-      return { ok: false, error: `包含子图节点 "${node.type}"，暂不支持转换` }
+      return { ok: false, error: `Contains subgraph node "${node.type}"; converting subgraphs is not supported yet` }
     }
     if (objectInfo[node.type] === undefined) {
       if (!hasUsedOutput(node) || node.type.startsWith('Primitive')) continue
-      return { ok: false, error: `包含未注册的 UI-only 节点 "${node.type}"，无法转换` }
+      return { ok: false, error: `Contains unregistered UI-only node "${node.type}"; cannot convert` }
     }
 
     const inputs: Record<string, unknown> = {}
@@ -351,7 +351,7 @@ export function convertGraphToApi(
         const srcKey = link !== undefined ? `${link[1]}:${link[2]}` : undefined
         const hint = srcKey !== undefined && dropReasons.has(srcKey)
           ? dropReasons.get(srcKey)!
-          : '该连线无法解析（源图链接损坏或上游断线）'
+          : 'This link could not be resolved (broken link in the source graph or upstream disconnect)'
         const key = `${node.id}.${entry.name}`
         const arr = brokenInputs.get(key) ?? []
         arr.push(hint)
@@ -399,7 +399,7 @@ export function convertGraphToApi(
       if (typeof value !== 'string' || !keys.includes(value)) {
         return {
           ok: false,
-          error: `节点 ${node.type}（id ${node.id}）的输入 ${name} 取值 ${JSON.stringify(value)} 不是可选项之一（${keys.join(' / ')}）——请在 ComfyUI 画布上重新选择后再提取`,
+          error: `Input ${name} of node ${node.type} (id ${node.id}) has value ${JSON.stringify(value)}, which is not one of the allowed options (${keys.join(' / ')}) - reselect it on the ComfyUI canvas, then extract again`,
         }
       }
     }
@@ -408,7 +408,7 @@ export function convertGraphToApi(
   }
 
   if (Object.keys(workflow).length === 0) {
-    return { ok: false, error: '转换结果为空（图中没有可执行的节点）' }
+    return { ok: false, error: 'Conversion produced nothing (no executable nodes in the graph)' }
   }
 
   // Reference integrity: every link must point at a node of this same output.
@@ -420,7 +420,7 @@ export function convertGraphToApi(
       if (workflow[value[0]] === undefined) {
         return {
           ok: false,
-          error: `节点 ${node.class_type}（id ${id}）的输入 ${name} 引用了不在本次提取范围内的节点 ${value[0]}——请改用「整体提取」，或把这部分画布整理成独立的流程`,
+          error: `Input ${name} of node ${node.class_type} (id ${id}) references node ${value[0]}, which is outside this extraction - use "extract whole" instead, or reorganize this part of the canvas into its own flow`,
         }
       }
     }
@@ -446,16 +446,16 @@ export function convertGraphToApi(
       const parts = missing.map((name) => {
         const hints = brokenInputs.get(`${id}.${name}`)
         return hints !== undefined && hints.length > 0
-          ? `${name}（源图有连线，但转换时被断开：${hints[0]}）`
+          ? `${name} (the source graph had a link, but it was dropped during conversion: ${hints[0]})`
           : name
       })
       const hadBroken = missing.some((name) => (brokenInputs.get(`${id}.${name}`)?.length ?? 0) > 0)
       return {
         ok: false,
-        error: `节点 ${node.class_type}（id ${id}）缺少必需输入：${parts.join('、')}`
+        error: `Node ${node.class_type} (id ${id}) is missing required inputs: ${parts.join(', ')}`
           + (hadBroken
-            ? '——被断开的连接在 API 模式下无法表达，请在 ComfyUI 画布上把该输入改接到有效的输出（例如开关节点的 out0），或删除这条连线后再提取'
-            : '——源工作流中这些输入没有连线'),
+            ? ' - the dropped connection cannot be expressed in API mode; rewire this input to a valid output on the ComfyUI canvas (e.g. a switch node out0) or delete the link, then extract again'
+            : ' - these inputs had no links in the source workflow'),
       }
     }
   }

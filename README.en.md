@@ -20,10 +20,16 @@
 >
 > | dsh-comfyui | Paired DeepSeek Harness | Notes |
 > | --- | --- | --- |
+> | **0.5.x-en (this fork)** | same range as 0.5.x | English-default fork of 0.5.5 - install from this repo, not npm: `dsh plugin --profile web add github:DeepNeuralNerd/dsh-comfyui` (approve the git build script when the plugin manager asks) |
 > | **0.5.x (latest, `latest` tag)** | **>= 0.1.2, < 0.3** (incl. 0.1.5 / 0.1.6 / 0.1.7 / 0.2.x prereleases) | From 0.5.3 the settings page works with dsh 0.1.7's settings model (saves apply live, no restart); from 0.5.5 it supports dsh 0.2.x |
 > | **0.3.x (beta line, `beta` tag)** | **0.1.1** | On older dsh versions stay on the 0.3.x line |
 >
 > Install: `dsh plugin --profile web add dsh-comfyui` (latest 0.5.x) / `dsh plugin --profile web add dsh-comfyui@beta` (0.3.x for older hosts).
+>
+> **This fork: English by default.** Based on upstream 0.5.5. Differences from upstream:
+> 1. The panel UI defaults to **English** when no language has been chosen (localStorage `dsh-comfyui.lang` unset); an explicit Chinese choice still wins. The settings page keeps both options.
+> 2. The companion skill `dsh-comfyui-workflows` ships in **English** (`COMFYUI_SKILL_EN` in `src/skill.ts`; the upstream Chinese text stays in the file).
+> 3. Agent-facing tool descriptions, list/run output, and error messages are translated to English. CJK remains only where it is functional (the negative-prompt label heuristic, the CJK file/directory-name grammar, the `中文` option in the language dropdown, and preset workflow tags for newly created entries).
 
 ## Features
 

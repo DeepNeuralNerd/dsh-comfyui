@@ -22,6 +22,7 @@
 > | --- | --- | --- |
 > | **0.5.x（最新，`latest` tag）** | **≥ 0.1.2，< 0.3**（含 0.1.5 / 0.1.6 / 0.1.7 / 0.2.x 预发布版） | 0.5.3 起兼容 dsh 0.1.7 的设置机制（设置页保存直接生效，无需重启）；0.5.5 起兼容 dsh 0.2.x |
 > | **0.3.x（beta 线，`beta` tag）** | **0.1.1** | 老版本 dsh 请留在 0.3.x 线 |
+> | **0.5.x-en（本 fork）** | 与 0.5.x 相同 | 英文默认版（基于 0.5.5）——从本仓库安装，不走 npm：`dsh plugin --profile web add github:DeepNeuralNerd/dsh-comfyui`（插件管理器询问时允许 git 构建脚本） |
 >
 > 安装：`dsh plugin --profile web add dsh-comfyui`（装最新 0.5.x）/ `dsh plugin --profile web add dsh-comfyui@beta`（老宿主装 0.3.x）。
 
