@@ -424,6 +424,46 @@ function promptRole(param: { name: string; label?: string; type?: string; upload
   return /negative|neg_|负面|反向/i.test(`${param.name} ${label}`) ? 'negative' : 'write'
 }
 
+/**
+ * When a queueing failure mentions a node class the server does not know,
+ * append the actionable half of the answer: which classes are missing and
+ * where to get them. Detection stays narrow on purpose (the class name must
+ * appear in the error AND be absent from object_info), so an unrelated
+ * failure is never rewritten.
+ */
+export function missingClassHint(workflow: unknown, knownClasses: Set<string> | undefined, errorMessage: string): string {
+  if (knownClasses === undefined || !(/HTTP 400/.test(errorMessage) || errorMessage.includes('not a valid node type') || errorMessage.includes('Invalid class'))) return ''
+  const nodes = typeof workflow === 'object' && workflow !== null && !Array.isArray(workflow) ? (workflow as Record<string, unknown>) : {}
+  const missing = new Set<string>()
+  for (const node of Object.values(nodes)) {
+    if (typeof node !== 'object' || node === null) continue
+    const classType = (node as Record<string, unknown>)['class_type']
+    if (typeof classType === 'string' && classType !== '' && !knownClasses.has(classType) && errorMessage.includes(classType)) {
+      missing.add(classType)
+    }
+  }
+  if (missing.size === 0) return ''
+  return ' - missing node class(es): ' + [...missing].join(', ') + ' + DQ + ". The ComfyUI server lacks the custom-node pack that provides them; install it (ComfyUI Manager) or pick a workflow whose nodes exist. comfyui_object_info lists what this server supports." + DQ + '
+}
+
+/** Cartesian product of { name: [values...] } into one value object per run. */
+export function combinations(sweep: unknown): Array<Record<string, unknown>> {
+  if (typeof sweep !== 'object' || sweep === null || Array.isArray(sweep)) {
+    throw new Error('comfyui_batch: sweep must be an object of { parameter: [values...] } arrays')
+  }
+  let rows: Array<Record<string, unknown>> = [{}]
+  for (const [name, list] of Object.entries(sweep as Record<string, unknown>)) {
+    if (!Array.isArray(list) || list.length === 0) {
+      throw new Error('comfyui_batch: sweep.' + name + ' must be a non-empty array of values')
+    }
+    const next: Array<Record<string, unknown>> = []
+    for (const row of rows) {
+      for (const value of list) next.push({ ...row, [name]: value })
+    }
+    rows = next
+  }
+  return rows
+}
 function promptsUsed(parameters: WorkflowParameter[], values: Record<string, unknown>): PromptUsed[] {
   const used: PromptUsed[] = []
   for (const param of parameters) {
@@ -704,14 +744,20 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
       '`action: list` returns every runnable workflow with its id, name, description (what the workflow does), and input notes.',
       'It also lists workflows the user saved on the ComfyUI server (derivative items: UI graph format canvases). A graph may hold SEVERAL independent flows; each is extracted into its own runnable workflow in the panel (whole / per-component / main-flow). A graph with no extracted workflow yet cannot run — tell the user to open the ComfyUI panel and extract it first.',
       '`action: run` runs one saved workflow by id — pass only the id plus parameter overrides keyed by the exact names from list (unknown names are rejected; parameters not passed use their defaults). Fill prompt parameters from what the user asked for, improvising from the request when unspecified. Call it directly, not from run_code, so the user sees the result card. The plugin submits the saved workflow JSON itself (never copy the JSON into your reply). It waits for media by default; add `mode: "async"` to run in the background — then end your turn instead of waiting; a completion notice brings you back, and job_output returns the media as ready-to-paste Markdown. Results are final and carry the media URLs — never re-check status or look addresses up; paste the Markdown lines the result gives into your reply to show the media.',
+      '`action: batch` runs a parameter sweep: pass sweep { parameter: [values...] } (cartesian product, max 12 combinations by default, cap with max_images). Each combination is queued in order as its own background job whose completion echoes its media - end your turn after it and collect each with job_output. Use it for seed trials or prompt comparisons in one call.',
       '`action: get` returns one saved workflow\'s complete API-format JSON by id for inspection/diagnostics only — it consumes many tokens and is not the run path.',
       '`action: refresh` re-derives one saved workflow\'s parameter snapshot (options / numberKind / min/max/step) from the current node definitions and saves it back. Run it after the TTS-Audio-Suite voice library or node definitions changed: saved workflows snapshot their parameter options at save time, so a freshly added voice is not accepted by `action: run` until the snapshot catches up. It force-rescans the TTS voice library first, then updates only the fields derived from object_info — the parameter set (including user-added advanced parameters) is preserved. Returns `changed` with the parameter names that actually changed.',
     ].join(' '),
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'run', 'get', 'refresh'], description: 'list returns the workflow library; run executes one workflow by id (direct call to the saved JSON); get returns one workflow\'s full JSON for inspection; refresh re-derives one workflow\'s parameter snapshot from the current node definitions and saves it back.' },
-        id: { type: 'string', description: 'Workflow id (required for action: run and get).' },
+        action: { type: 'string', enum: ['list', 'run', 'batch', 'get', 'refresh'], description: 'list returns the workflow library; run executes one workflow by id (direct call to the saved JSON); get returns one workflow\'s full JSON for inspection; refresh re-derives one workflow\'s parameter snapshot from the current node definitions and saves it back.' },
+        id: { type: 'string', description: 'Workflow id (required for action: run, batch and get).' },
+        sweep: {
+          type: 'object',
+          description: 'batch only: { parameter: [values...] } arrays; every combination (cartesian product) is queued in order, e.g. {seed: [1, 2, 3]} or {prompt: [a, b], steps: [20, 30]} (6 runs). Names must match the workflow parameters.',
+        },
+        max_images: { type: 'number', minimum: 1, maximum: 12, description: 'batch only: cap on combinations (default 12). An over-cap sweep is rejected before anything is queued.' },
         mode: { type: 'string', enum: ['sync', 'async'], description: 'run mode (default sync); async starts a background job and returns its id immediately (end your turn after it; collect with job_output once notified). Video/audio workflows should use async — generation takes minutes and sync may time out.' },
         timeout_ms: { type: 'number', minimum: 5_000, maximum: 3_600_000, description: 'Generation wait budget in ms (default 900000 = 15 min). Video needs minutes; raise this for long videos.' },
         parameters: {
@@ -738,6 +784,9 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
           changed?: string[]
           parameterCount?: number
           skill?: { workflowName: string; summary: string; body: string; resourceBase: string; files: string[] }
+          combinations?: number
+          jobs?: Array<Record<string, unknown>>
+          workflowName?: string
         }
         if (data.action === 'skill') {
           const pack = data.skill
@@ -763,6 +812,12 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
               '</skill_content>',
             ].join('\n'),
           }]
+        }
+        if (data.action === 'batch') {
+          const jobs = (data.jobs ?? []) as Array<Record<string, unknown>>
+          const head = `comfyui_workflow batch: ${String(data.combinations ?? jobs.length)} combination(s) queued for "${data.workflowName ?? data.id}"`;
+          const rows = jobs.map((job, index) => `  [${index + 1}/${jobs.length}] queued - collect with job_output(jobId: "${String(job.jobId)}"`);
+          return [{ type: 'text', text: [head, ...rows].join(String.fromCharCode(10)) }]
         }
         if (data.action === 'get') {
           return [{ type: 'text', text: `ComfyUI workflow ${data.name ?? data.id}: ${JSON.stringify(data.workflow)}` }]
@@ -843,8 +898,8 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
     timeoutMs: TOOL_TIMEOUT_MS,
     async execute(args, exec) {
       const action = args.action
-      if (action !== 'list' && action !== 'run' && action !== 'get' && action !== 'refresh' && action !== 'skill') {
-        throw new Error(`comfyui_workflow: action must be list, run, skill, get, or refresh, got ${String(action)}`)
+      if (action !== 'list' && action !== 'run' && action !== 'batch' && action !== 'get' && action !== 'refresh' && action !== 'skill') {
+        throw new Error(`comfyui_workflow: action must be list, run, batch, skill, get, or refresh, got ${String(action)}`)
       }
       if (action === 'list') {
         const [workflows, comfyui, slots] = await Promise.all([
@@ -914,7 +969,7 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
       }
       const id = args.id
       if (typeof id !== 'string' || id === '') {
-        throw new Error('comfyui_workflow: id is required for action: run, get, refresh and skill')
+        throw new Error('comfyui_workflow: id is required for action: run, batch, get, refresh and skill')
       }
       const saved = await runtime.getWorkflow(id)
       if (saved === undefined) {
@@ -984,49 +1039,122 @@ function workflowDefinition(runtime: ComfyUIRuntime, ctx: Context): ToolDefiniti
           changed,
         }
       }
-      // The read-before-run gate: workflows the user marked `requireSkill` refuse to run
-      // until this session has actually loaded their pack. The reminder in the
-      // listing is advisory; this is the part that holds.
-      if (saved.requireSkill === true && saved.skillDir !== undefined && !hasReadSkillPack(exec.agent, saved.id)) {
-        throw new Error(`comfyui_workflow: workflow "${saved.name}" is marked read-before-run - call action: skill { id: "${saved.id}" } first, then run.`)
+      if (action === 'run' || action === 'batch') {
+        // The read-before-run gate: workflows the user marked `requireSkill` refuse to run
+        // until this session has actually loaded their pack. The reminder in the
+        // listing is advisory; this is the part that holds.
+        if (saved.requireSkill === true && saved.skillDir !== undefined && !hasReadSkillPack(exec.agent, saved.id)) {
+          throw new Error(`comfyui_workflow: workflow "${saved.name}" is marked read-before-run - call action: skill { id: "${saved.id}" } first, then run.`)
+        }
+        const config = runtime.getConfig()
+        const client = runtime.createClient(await runtime.getApiKey())
+        const values = typeof args.parameters === 'object' && args.parameters !== null
+          ? (args.parameters as Record<string, unknown>)
+          : {}
+        // Unknown names used to be ignored silently, so a misspelt prompt key
+        // ran the saved default and looked like "ComfyUI ignores my prompt".
+        // Refuse before anything is queued and name the valid keys instead.
+        const known = new Set((saved.parameters ?? []).map((param) => param.name))
+        const unknown = Object.keys(values).filter((name) => !known.has(name))
+        if (unknown.length > 0) {
+          throw new Error(`comfyui_workflow: "${saved.name}" has no parameter ${unknown.map((name) => `"${name}"`).join(', ')} — nothing was submitted. Valid parameter names: ${[...known].join(', ') || '(none)'}`)
+        }
+        const prompts = promptsUsed(saved.parameters ?? [], values)
+        // Missing custom-node classes fail /prompt with a 400 whose body buries
+        // the class name in server JSON. Say up front what to install instead.
+        const knownClasses = await client.objectInfo().then((info) => new Set(Object.keys(info))).catch(() => undefined)
+        const queueWorkflow = async (parameterValues: Record<string, unknown>): Promise<string> => {
+          try {
+            return await runtime.queue(saved.workflow, {
+              workflowName: saved.name,
+              workflowId: saved.id,
+              source: 'workflow-tool',
+              parameters: saved.parameters,
+              values: parameterValues,
+            })
+          } catch (cause) {
+            const message = cause instanceof Error ? cause.message : String(cause)
+            throw new Error(message + missingClassHint(saved.workflow, knownClasses, message))
+          }
+        }
+        const promptId = await queueWorkflow(values)
+        const mode = args.mode === undefined ? 'sync' : args.mode
+        if (mode !== 'sync' && mode !== 'async') {
+          throw new Error(`comfyui_workflow: mode must be sync or async, got ${String(mode)}`)
+        }
+        const waitMs = typeof args.timeout_ms === 'number' ? args.timeout_ms : config.timeoutMs
+        if (mode === 'async') {
+          const jobs = ctx.get('jobs') as JobsService | undefined
+          if (jobs === undefined) {
+            throw new Error('comfyui_workflow: background jobs unavailable — load @deepseek-ai/dsh-jobs-local and @deepseek-ai/dsh-tool-jobs')
+          }
+          const jobId = startPromptJob(jobs, runtime, client, { promptId, label: saved.name, subject: 'ComfyUI workflow', waitMs, agent: exec.agent, prompts })
+          const background: BackgroundResult = { kind: 'background', jobId, promptId, label: saved.name, notifies: sessionJobs(jobs) }
+          return { action: 'run', id, workflowName: saved.name, background, report: backgroundText('ComfyUI workflow', background) }
+        }
+        const result = await waitSync(runtime, client, promptId, config, exec.signal, waitMs, { prompts })
+        return { action: 'run', id, workflowName: saved.name, result, report: runResultText('ComfyUI workflow', result) }
       }
-      const config = runtime.getConfig()
-      const client = runtime.createClient(await runtime.getApiKey())
-      const values = typeof args.parameters === 'object' && args.parameters !== null
-        ? (args.parameters as Record<string, unknown>)
-        : {}
-      // Unknown names used to be ignored silently, so a misspelt prompt key
-      // ran the saved default and looked like "ComfyUI ignores my prompt".
-      // Refuse before anything is queued and name the valid keys instead.
-      const known = new Set((saved.parameters ?? []).map((param) => param.name))
-      const unknown = Object.keys(values).filter((name) => !known.has(name))
-      if (unknown.length > 0) {
-        throw new Error(`comfyui_workflow: "${saved.name}" has no parameter ${unknown.map((name) => `"${name}"`).join(', ')} — nothing was submitted. Valid parameter names: ${[...known].join(', ') || '(none)'}`)
-      }
-      const prompts = promptsUsed(saved.parameters ?? [], values)
-      const promptId = await runtime.queue(saved.workflow, {
-        workflowName: saved.name,
-        workflowId: saved.id,
-        source: 'workflow-tool',
-        parameters: saved.parameters,
-        values,
-      })
-      const mode = args.mode === undefined ? 'sync' : args.mode
-      if (mode !== 'sync' && mode !== 'async') {
-        throw new Error(`comfyui_workflow: mode must be sync or async, got ${String(mode)}`)
-      }
-      const waitMs = typeof args.timeout_ms === 'number' ? args.timeout_ms : config.timeoutMs
-      if (mode === 'async') {
+      if (action === 'batch') {
+        const savedBatch = await runtime.getWorkflow(String(args.id ?? ''))
+        if (savedBatch === undefined) {
+          throw new Error('comfyui_batch: workflow ' + String(args.id) + ' not found - run comfyui_workflow list first')
+        }
+        if (savedBatch.requireSkill === true && savedBatch.skillDir !== undefined && savedBatch.skillDir !== '' && !hasReadSkillPack(exec.agent, savedBatch.id)) {
+          throw new Error('comfyui_batch: workflow ' + " + savedBatch.name + " + ' is marked read-before-run - call comfyui_skill { action: read, workflow_id: ' + savedBatch.id + ' } first, then batch.')
+        }
+        const combos = combinations(args.sweep)
+        const maxImages = typeof args.max_images === 'number' && Number.isInteger(args.max_images) ? args.max_images : undefined
+        if (maxImages !== undefined && (maxImages < 1 || maxImages > 12)) {
+          throw new Error('comfyui_batch: max_images must be 1-12, got ' + String(args.max_images))
+        }
+        const cap = maxImages ?? 12
+        if (combos.length > cap) {
+          throw new Error('comfyui_batch: the sweep is ' + combos.length + ' combinations, above max_images (' + cap + '); narrow it or raise max_images (cap 12). Nothing was submitted.')
+        }
+        const batchConfig = runtime.getConfig()
+        const batchClient = runtime.createClient(await runtime.getApiKey())
+        const batchKnown = await batchClient.objectInfo().then((info) => new Set(Object.keys(info))).catch(() => undefined)
         const jobs = ctx.get('jobs') as JobsService | undefined
         if (jobs === undefined) {
-          throw new Error('comfyui_workflow: background jobs unavailable — load @deepseek-ai/dsh-jobs-local and @deepseek-ai/dsh-tool-jobs')
+          throw new Error('comfyui_batch: background jobs unavailable - load @deepseek-ai/dsh-jobs-local and @deepseek-ai/dsh-tool-jobs')
         }
-        const jobId = startPromptJob(jobs, runtime, client, { promptId, label: saved.name, subject: 'ComfyUI workflow', waitMs, agent: exec.agent, prompts })
-        const background: BackgroundResult = { kind: 'background', jobId, promptId, label: saved.name, notifies: sessionJobs(jobs) }
-        return { action: 'run', id, workflowName: saved.name, background, report: backgroundText('ComfyUI workflow', background) }
+        const knownNames = new Set((savedBatch.parameters ?? []).map((param) => param.name))
+        const started: Array<Record<string, unknown>> = []
+        for (const combo of combos) {
+          const values = typeof combo === 'object' && combo !== null ? (combo as Record<string, unknown>) : {}
+          const unknown = Object.keys(values).filter((name) => !knownNames.has(name))
+          if (unknown.length > 0) {
+            throw new Error('comfyui_batch: ' + " + savedBatch.name + " + ' has no parameter ' + unknown.map((name) => " + name + ").join(', ') + ' - nothing was submitted. Valid: ' + ([...knownNames].join(', ') || '(none)'))
+          }
+          let promptId: string
+          try {
+            promptId = await runtime.queue(savedBatch.workflow, {
+              workflowName: savedBatch.name,
+              workflowId: savedBatch.id,
+              source: 'workflow-tool',
+              parameters: savedBatch.parameters,
+              values,
+            })
+          } catch (cause) {
+            const message = cause instanceof Error ? cause.message : String(cause)
+            throw new Error('comfyui_batch: ' + message + missingClassHint(savedBatch.workflow, batchKnown, message))
+          }
+          const label = savedBatch.name + ' [' + (started.length + 1) + '/' + combos.length + ']'
+          const jobId = startPromptJob(jobs, runtime, batchClient, { promptId, label, subject: 'ComfyUI batch', waitMs: batchConfig.timeoutMs, agent: exec.agent, prompts: promptsUsed(savedBatch.parameters ?? [], values) })
+          started.push({ values, promptId, jobId, background: { kind: 'background', jobId, promptId, label, notifies: sessionJobs(jobs) } })
+        }
+        const lastJob = started[started.length - 1]
+        return {
+          action: 'batch',
+          id: savedBatch.id,
+          workflowName: savedBatch.name,
+          combinations: combos.length,
+          jobs: started,
+          background: { kind: 'background', jobId: lastJob !== undefined ? String(lastJob['jobId']) : '', promptId: '', label: savedBatch.name + ' batch (' + combos.length + ')', notifies: sessionJobs(jobs) },
+          report: 'comfyui_batch: ' + combos.length + ' combination(s) queued for ' + " + savedBatch.name + " + '; each completion echoes its own media. Collect with job_output per jobId.',
+        }
       }
-      const result = await waitSync(runtime, client, promptId, config, exec.signal, waitMs, { prompts })
-      return { action: 'run', id, workflowName: saved.name, result, report: runResultText('ComfyUI workflow', result) }
     },
   }
 }
